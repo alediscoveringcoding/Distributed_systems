@@ -110,6 +110,7 @@ Experiments repeat 30 to 50 runs (different server names or seeds) and report me
 - After a server is added, every key that changes owner has to be copied. Each copy costs 25 capacity units on the old owner and on the new owner, spread over 10 seconds. This is our model of data movement, not a measurement.
 - Regions are only shown on the page (requests per second by region). Routing is client side by key, so region never decides the server and adds no delay.
 - Parameters (capacity, queue size, request rates) are tuned so the story is visible and are listed in `sim/scenario.py`.
+- The demo plays one run (seed 7, server names salted with `-7`). We picked it because it is the one closest to the average of 10 runs for both consistent hashing variants. The report uses the averages over 10 runs, not this single run, because where the hot show lands on the ring changes the result by several points. Try `python -m sim.run --right consistent_vnodes --seed 3` to see another run.
 - md5 instead of `hash()`: Python randomizes `hash()` per process, so results would change on every run.
 - Exp 3 runs against real FastAPI nodes with `asyncio.sleep` and a semaphore, to check that the simulator behaves like real servers do.
 

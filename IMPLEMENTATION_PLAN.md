@@ -73,7 +73,7 @@ Tag: `stage-0`
 
 ## Stage 1: consistent hashing on the right
 
-Status: DONE. 29 tests pass. `exp1_partitioning` over 50 runs (10,000 keys): modulo imbalance 1.01, moves 75% of keys 3 to 4; consistent with 1 vnode imbalance 1.86 +/- 0.43, moves 25% +/- 18%; with 100 vnodes imbalance 1.09, moves 25% +/- 2%. Over 10 scenario runs (different seeds and server names), success in act 2 / 3 / 4: left 73.5 / 70.1 / 80.8%, consistent 1 vnode 63 / 67 / 70% (+/- 11), consistent 100 vnodes 76 / 78 / 80% (+/- 2.5).
+Status: DONE. 29 tests pass. `exp1_partitioning` over 50 runs (10,000 keys): modulo imbalance 1.01, moves 75% of keys 3 to 4; consistent with 1 vnode imbalance 1.86 +/- 0.43, moves 25% +/- 18%; with 100 vnodes imbalance 1.09, moves 25% +/- 2%. Over 10 scenario runs (different seeds and server names), success in act 2 / 3 / 4: left 73.5 / 70.1 / 80.8%, consistent 1 vnode 63 / 67 / 70% (+/- 11), consistent 100 vnodes 76 / 78 / 80% (+/- 2.5). The demo plays run 7, the closest to those averages (vnodes: 72.8 / 77.9 / 81.2%, left: 73.7 / 69.9 / 80.8%). Report with averages, not with one run.
 
 Done when: `--right consistent` plays, and the page shows the keys-moved number for both sides at act 3.
 
@@ -86,6 +86,8 @@ Expect: act 3 on the right moves about 25% of keys, so the dip is much smaller. 
 Tag: `stage-1`
 
 ## Stage 2: virtual nodes on the right
+
+Status: DONE. 32 tests pass. `exp2_vnodes` over 50 runs (3 servers, 10,000 keys), imbalance: 1 vnode 1.86 +/- 0.43, 10 vnodes 1.25 +/- 0.14, 100 vnodes 1.09 +/- 0.06, 1000 vnodes 1.03 +/- 0.02 (modulo 1.01). Keys moved 3 to 4 stays about 25% and its spread shrinks from +/- 18 points to +/- 0.7. The demo already plays `--right consistent_vnodes`.
 
 Done when: `--right consistent_vnodes` plays, and the exp2 plot shows imbalance dropping with vnode count.
 

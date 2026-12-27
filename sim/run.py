@@ -36,7 +36,8 @@ def build_partitioner(kind: str, names: list[str]) -> Partitioner:
 
 
 def make_platform(label: str, kind: str, cfg: Config) -> Platform:
-    return Platform(label, build_partitioner(kind, list(cfg.servers)), cfg.capacity,
+    names = [n + cfg.name_suffix for n in cfg.servers]
+    return Platform(label, build_partitioner(kind, names), cfg.capacity,
                     cfg.queue_limit, cfg.timeout_ticks, cfg.copy_cost, cfg.migration_ticks)
 
 
@@ -62,7 +63,7 @@ def _emit(acc: dict, platform: Platform, cfg: Config) -> dict:
         served += a["served"]
         failed += a["rejected"] + a["timed_out"]
         servers.append({
-            "name": name,
+            "name": name.removesuffix(cfg.name_suffix),
             "arrived_rps": round(a["arrived"] / secs),
             "served_rps": round(a["served"] / secs),
             "failed_rps": round((a["rejected"] + a["timed_out"]) / secs),
@@ -94,8 +95,8 @@ def simulate(right_kind: str, cfg: Config | None = None) -> dict:
 
     for tick in range(cfg.total_ticks):
         if tick == cfg.scale_out_tick:
-            left.add_server(tick, cfg.new_server, ALL_KEYS)
-            right.add_server(tick, cfg.new_server, ALL_KEYS)
+            left.add_server(tick, cfg.new_server + cfg.name_suffix, ALL_KEYS)
+            right.add_server(tick, cfg.new_server + cfg.name_suffix, ALL_KEYS)
 
         reqs = requests_for_tick(cfg, tick, rng)
         for _, region in reqs:
@@ -116,13 +117,21 @@ def simulate(right_kind: str, cfg: Config | None = None) -> dict:
 
         if (tick + 1) % cfg.window == 0:
             secs = cfg.window * cfg.tick_ms / 1000
-            frames.append({
+            frame = {
                 "tick": tick + 1,
                 "act": a,
                 "region_rps": {r: round(c / secs) for r, c in region_counts.items()},
                 "left": _emit(acc_l, left, cfg),
                 "right": _emit(acc_r, right, cfg),
-            })
+            }
+            for side, plat in (("left", left), ("right", right)):
+                b = per_act[a][side]
+                done = b["served"] + b["failed"]
+                frame[side]["act_success"] = round(b["served"] / done, 3) if done else 1.0
+                frame[side]["act_failed"] = b["failed"]
+                frame[side]["migration"] = (None if plat.keys_moved is None
+                                            else round(1 - plat.migration_left / cfg.migration_ticks, 3))
+            frames.append(frame)
             acc_l, acc_r = _acc(), _acc()
             region_counts = {r: 0 for r in REGIONS}
 
@@ -174,9 +183,13 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--right", choices=list(RIGHT_LABELS), default="modulo")
     parser.add_argument("--out", default="demo/out")
+    parser.add_argument("--seed", type=int, default=None, help="traffic seed and server-name salt")
     args = parser.parse_args()
 
-    result = simulate(args.right)
+    cfg = Config()
+    if args.seed is not None:
+        cfg = Config(seed=args.seed, name_suffix=f"-{args.seed}")
+    result = simulate(args.right, cfg)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(result, separators=(",", ":"))

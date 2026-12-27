@@ -37,7 +37,8 @@ ACTS = [
 
 @dataclass
 class Config:
-    seed: int = 42
+    seed: int = 7                    # demo run: closest to the 10-run average (see README)
+    name_suffix: str = "-7"          # added to server names inside the ring, hidden on the page
     tick_ms: int = 100
     window: int = 5                  # ticks per frame written to run.json
     servers: tuple = ("S1", "S2", "S3")
