@@ -35,7 +35,7 @@ input[type=range]{flex:1;min-width:160px;accent-color:var(--accent)}
 .info{font-size:12px;color:var(--muted);margin-top:3px}
 .info .bad{color:var(--bad);font-weight:600}
 .tag{background:var(--chip);color:var(--text);border-radius:6px;padding:0 6px;font-size:11px}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px;margin-top:12px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
 .stat{background:var(--chip);border-radius:8px;padding:7px 10px}
 .stat .l{font-size:11px;color:var(--muted);line-height:1.25;min-height:28px}
 .stat .v{font-size:17px;font-weight:600}
@@ -63,10 +63,8 @@ svg text{fill:var(--muted);font:11px system-ui,sans-serif}
 </head>
 <body>
 <h1>TicketRush</h1>
-<p class="sub">A ticket sale goes viral. We replay the same traffic on two platforms: the left has plain modulo hashing, the right adds the mechanisms from the course topic. Everything below is simulated (1 server = 1,000 purchases per second).</p>
+<p class="sub">Same traffic on both sides. Left has nothing (modulo hashing). Right adds mechanisms, one replay at a time. Bar = incoming purchases vs server capacity (the line is 100%).</p>
 
-<h2 class="sec">1. Live replay <span>what a buyer sees</span></h2>
-<p class="sub" id="replayNote"></p>
 <div class="bar">
   <button id="play">Play</button>
   <select id="speed" aria-label="Speed"><option value="1">1x</option><option value="2" selected>2x</option><option value="4">4x</option><option value="8">8x</option></select>
@@ -76,58 +74,13 @@ svg text{fill:var(--muted);font:11px system-ui,sans-serif}
 <div class="acts" id="acts"></div>
 <div class="regions" id="regions"></div>
 <div class="grid"><div class="panel" id="L"></div><div class="panel" id="R"></div></div>
-<p class="legend">Bar = incoming purchases vs server capacity (the line is 100%). Failed = rejected (queue full) or timed out. When servers are added or removed, copying the moved keys uses capacity on the servers involved for about 10 seconds. A crashed server loses its queue. Waits are for purchases that succeeded.</p>
-<h3 style="font-size:15px;margin:16px 0 6px">This run, per act</h3>
+<p class="legend">Failed = rejected (queue full) or timed out. When servers are added or removed, copying the moved keys uses capacity on the servers involved for about 10 seconds. A crashed server loses its queue. Wait = time of purchases that succeeded.</p>
+<h3 style="font-size:15px;margin:18px 0 6px">Summary per act</h3>
 <table id="sum"></table>
 
-<div id="extras" hidden>
-<h2 class="sec">2. The same story, averaged <span>10 independent runs</span></h2>
-<p class="sub" id="avgNote"></p>
-<table id="avg"></table>
-<p class="take" id="avgTake"></p>
-<h3 style="font-size:15px;margin:18px 0 6px">Response time</h3>
-<table id="wait"></table>
-<p class="take" id="waitTake"></p>
-
-<h2 class="sec">3. Rebalancing <span>growing the cluster from 3 to 8 servers</span></h2>
-<p class="sub" id="growNote"></p>
-<div class="two">
-  <div class="card"><h4>Total data copied while growing</h4><div id="growBig" class="big"></div><div id="growChart"></div><div class="key" id="growKey"></div></div>
-  <div class="card"><h4>Share of keys that change owner at each step</h4><table id="growTable" style="margin-top:8px"></table></div>
-</div>
-
-<h2 class="sec">4. Where the advantage comes from <span>the price of moving a key</span></h2>
-<p class="sub">Same scenario, but copying one key costs more or less capacity. At 0 moving data is free.</p>
-<div class="two">
-  <div class="card"><h4>Act 3: add a server</h4><div id="sw3"></div></div>
-  <div class="card"><h4>Act 5: a server crashes</h4><div id="sw5"></div></div>
-</div>
-<div class="key"><span><i style="background:var(--bad)"></i>modulo</span><span><i style="background:var(--accent)"></i>consistent + virtual nodes</span><span>bars show the average of 10 runs, whiskers one standard deviation</span></div>
-<p class="take" id="swTake"></p>
-
-<h2 class="sec">5. Load balancing <span>virtual nodes</span></h2>
-<p class="sub">How evenly 3 servers share the keys (max keys / average keys; 1.0 is perfect), 50 runs.</p>
-<div class="two">
-  <div class="card"><div id="bal"></div></div>
-  <div class="card"><h4>Run-to-run spread of success in act 3</h4><div id="spread"></div></div>
-</div>
-<p class="take" id="balTake"></p>
-
-<h2 class="sec">6. The hot key <span>what no partitioning scheme fixes</span></h2>
-<p class="sub">Share of all failed purchases that happen on the one server that holds the opening night (average of 10 runs).</p>
-<table id="hot"></table>
-<p class="take" id="hotTake"></p>
-
-<h2 class="sec">7. What each mechanism fixes</h2>
-<table id="fix" style="margin-top:8px"></table>
-<p class="legend" id="method"></p>
-</div>
-
 <script src="out/run.js"></script>
-<script src="out/extras.js"></script>
 <script>
 const RUN = window.RUN, M = RUN.meta, F = RUN.frames;
-const X = window.EXTRAS;
 const $ = id => document.getElementById(id);
 const fmt = n => n.toLocaleString('en-US');
 const pct = x => (x * 100).toFixed(1) + '%';
@@ -140,7 +93,6 @@ let i = 0, playing = false, timer = null;
 const scrub = $('scrub'); scrub.max = F.length - 1;
 $('acts').innerHTML = M.acts.map((a, k) => `<span class="chip" id="act${k}">${k + 1}. ${a.name}</span>`).join('');
 const clock = f => { const s = Math.floor(f.tick * M.tick_ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-$('replayNote').textContent = 'One run of the scenario' + (M.seed != null ? ` (seed ${M.seed})` : '') + ', picked because it is the closest to the average of 10 (section 2). Press Play.';
 
 function panel(el, title, sub, side) {
   const cap = M.capacity_rps;
@@ -159,13 +111,11 @@ function panel(el, title, sub, side) {
   el.innerHTML = `<h3>${title}</h3><p class="sub">${sub}</p>${rows}${mig}
     <div class="stats">
       ${stat('Tickets sold', fmt(side.sold))}
-      ${stat('Success this act', Math.round(side.act_success * 100) + '%')}
       ${stat('Failed this act', fmt(side.act_failed))}
+      ${stat('Success this act', Math.round(side.act_success * 100) + '%')}
+      ${stat('Success now', Math.round(side.success * 100) + '%')}
+      ${stat('P95 wait (opening night / others)', side.wait_hot_ms + ' / ' + side.wait_other_ms + ' ms')}
       ${stat('Keys moved', km)}
-      ${stat('Success right now', Math.round(side.success * 100) + '%')}
-      ${stat('Failures on the opening-night server', Math.round(side.act_hot_share * 100) + '%')}
-      ${stat('Wait P95, opening night', side.wait_hot_ms + ' ms')}
-      ${stat('Wait P95, other shows', side.wait_other_ms + ' ms')}
     </div>`;
 }
 
@@ -206,150 +156,6 @@ $('play').onclick = () => playing ? stop() : start();
 $('speed').onchange = () => { if (playing) loop(); };
 scrub.oninput = () => { i = Number(scrub.value); render(); };
 render();
-
-/* ---------- charts ---------- */
-function barChart(groups, o) {
-  const W = 560, H = 246, L = 40, R = 8, T = 10, B = 44;
-  const pw = W - L - R, ph = H - T - B;
-  const y = v => T + ph - (v - o.min) / (o.max - o.min) * ph;
-  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${o.label}">`;
-  for (let t = 0; t <= 4; t++) {
-    const v = o.min + (o.max - o.min) * t / 4;
-    s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${o.fmt(v)}</text>`;
-  }
-  const gw = pw / groups.length;
-  groups.forEach((g, k) => {
-    const bw = Math.min(34, gw / (g.bars.length + 1));
-    const x0 = L + gw * k + (gw - bw * g.bars.length) / 2;
-    g.bars.forEach((b, j) => {
-      const x = x0 + bw * j;
-      s += `<rect x="${x + 1}" y="${y(b.v)}" width="${bw - 2}" height="${Math.max(0, y(o.min) - y(b.v))}" rx="3" fill="${b.color}"/>`;
-      if (b.err) s += `<line x1="${x + bw / 2}" x2="${x + bw / 2}" y1="${y(b.v - b.err)}" y2="${y(b.v + b.err)}" stroke="var(--text)" stroke-width="1.2"/>`;
-      if (o.values) s += `<text x="${x + bw / 2}" y="${y(b.v + (b.err || 0)) - 4}" text-anchor="middle" style="fill:var(--text)">${o.fmt(b.v)}</text>`;
-    });
-    s += `<text x="${L + gw * k + gw / 2}" y="${H - 24}" text-anchor="middle">${g.label}</text>`;
-  });
-  if (o.xlabel) s += `<text x="${L + pw / 2}" y="${H - 6}" text-anchor="middle">${o.xlabel}</text>`;
-  return s + '</svg>';
-}
-function lineChart(series, xs, o) {
-  const W = 560, H = 246, L = 40, R = 14, T = 10, B = 44;
-  const pw = W - L - R, ph = H - T - B;
-  const x = k => L + pw * k / (xs.length - 1);
-  const y = v => T + ph - v / o.max * ph;
-  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${o.label}">`;
-  for (let t = 0; t <= 4; t++) {
-    const v = o.max * t / 4;
-    s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${o.fmt(v)}</text>`;
-  }
-  xs.forEach((lab, k) => s += `<text x="${x(k)}" y="${H - 24}" text-anchor="middle">${lab}</text>`);
-  s += `<text x="${L + pw / 2}" y="${H - 6}" text-anchor="middle">${o.xlabel}</text>`;
-  series.forEach(se => {
-    s += `<polyline fill="none" stroke="${se.color}" stroke-width="2.4" points="${se.ys.map((v, k) => x(k) + ',' + y(v)).join(' ')}"/>`;
-    se.ys.forEach((v, k) => s += `<circle cx="${x(k)}" cy="${y(v)}" r="3.2" fill="${se.color}"/>`);
-    const last = se.ys.length - 1;
-    s += `<text x="${x(last) - 6}" y="${y(se.ys[last]) - 8}" text-anchor="end" style="fill:${se.color};font-weight:600">${se.endLabel}</text>`;
-  });
-  return s + '</svg>';
-}
-
-/* ---------- 2 to 7: averages and experiments ---------- */
-if (X) {
-  $('extras').hidden = false;
-  const S = X.study, A = S.averages, N = S.seeds;
-  const KEYS = ['modulo', 'consistent', 'consistent_vnodes'];
-  // cell class for `b` against baseline `a` (mean/std objects): only when the gap is bigger than the run-to-run noise
-  const cmp = (a, b, lower) => {
-    const noise = Math.hypot(a.std, b.std), d = b.mean - a.mean;
-    if (Math.abs(d) <= noise) return '';
-    return (lower ? d < 0 : d > 0) ? 'win' : 'lose';
-  };
-
-  $('avgNote').innerHTML = `Each run has its own traffic, its own server names and its own key names, so the result does not depend on where one particular key happened to land. Mean and <span class="sd">&plusmn; standard deviation</span> over ${N} runs. Green or red only when the gap to modulo is bigger than that noise.`;
-  let h = `<tr><th class="f" rowspan="2">Act</th><th colspan="3" style="text-align:center">Successful purchases</th><th colspan="2" style="text-align:center">Keys moved</th></tr>
-    <tr><th>Modulo</th><th>Consistent, 1 vnode</th><th>Consistent, 100 vnodes</th><th>Modulo</th><th>Consistent</th></tr>`;
-  S.acts.forEach((act, k) => {
-    const m = A.modulo[k], c1 = A.consistent[k], cv = A.consistent_vnodes[k];
-    const km = m.keys_moved, kc = cv.keys_moved;
-    h += `<tr><td>${k + 1}. ${act}</td><td>${pct(m.success.mean)}${sd(m.success.std)}</td>
-      <td class="${cmp(m.success, c1.success)}">${pct(c1.success.mean)}${sd(c1.success.std)}</td>
-      <td class="${cmp(m.success, cv.success)}">${pct(cv.success.mean)}${sd(cv.success.std)}</td>
-      <td>${km ? pct0(km.mean) : '-'}</td><td class="${km ? 'win' : ''}">${kc ? pct0(kc.mean) : '-'}</td></tr>`;
-  });
-  $('avg').innerHTML = h;
-  const g = (key, k) => A[key][k].success.mean * 100;
-  $('avgTake').innerHTML = `<b>Acts 2 and 4 (nothing changes in the cluster):</b> no difference beyond the noise, because one hot key overloads one server whatever the scheme. <b>Acts 3 and 5 (a server is added or lost):</b> consistent hashing with virtual nodes sells ${(g('consistent_vnodes', 2) - g('modulo', 2)).toFixed(1)} and ${(g('consistent_vnodes', 4) - g('modulo', 4)).toFixed(1)} points more purchases, and moves about ${Math.round(A.modulo[2].keys_moved.mean / A.consistent_vnodes[2].keys_moved.mean)} times fewer keys. With 1 virtual node the average is similar but unpredictable: &plusmn;${(A.consistent[2].success.std * 100).toFixed(0)} points between runs in act 3, against &plusmn;${(A.consistent_vnodes[2].success.std * 100).toFixed(0)} with 100.`;
-
-  let w = `<tr><th class="f" rowspan="2">Act</th><th colspan="2" style="text-align:center">Opening night, P95 wait</th><th colspan="2" style="text-align:center">All other shows, P95 wait</th></tr>
-    <tr><th>Modulo</th><th>Consistent + vnodes</th><th>Modulo</th><th>Consistent + vnodes</th></tr>`;
-  const ms = o => `${Math.round(o.mean)} ms${o.std >= 1 ? `<span class="sd">&plusmn;${Math.round(o.std)}</span>` : ''}`;
-  S.acts.forEach((act, k) => {
-    const m = A.modulo[k], v = A.consistent_vnodes[k];
-    w += `<tr><td>${k + 1}. ${act}</td><td>${ms(m.wait_hot_ms)}</td><td class="${cmp(m.wait_hot_ms, v.wait_hot_ms, true)}">${ms(v.wait_hot_ms)}</td>
-      <td>${ms(m.wait_other_ms)}</td><td class="${cmp(m.wait_other_ms, v.wait_other_ms, true)}">${ms(v.wait_other_ms)}</td></tr>`;
-  });
-  $('wait').innerHTML = w;
-  $('waitTake').innerHTML = `Waits are measured for purchases that succeeded. In the overloaded acts everyone on the opening-night server waits about the same ${Math.round(A.modulo[1].wait_other_ms.mean)} ms, <b>even buyers of unrelated shows that happen to live on that server</b>. Consistent hashing is not free in act 3: the new server receives all the moved keys, so when the opening night lives there it waits longer for those 10 seconds (${Math.round(A.consistent_vnodes[2].wait_hot_ms.mean)} ms on average, very different from run to run).`;
-
-  // 3. growth
-  const G = X.growth, GD = G.data, steps = [], xs = [];
-  for (let n = G.start; n < G.end; n++) steps.push(`${n}&rarr;${n + 1}`);
-  for (let n = G.start; n <= G.end; n++) xs.push(n);
-  const cum = d => d.steps.reduce((a, v) => (a.push(a[a.length - 1] + v), a), [0]);
-  const labs = Object.keys(GD);                       // modulo, consistent 1, consistent 100
-  const gm = GD[labs[0]], g1 = GD[labs[1]], gv = GD[labs[2]];
-  $('growNote').textContent = `Servers are added one at a time while the sale keeps growing. Every key that changes owner has to be copied. ${G.runs} runs, 10,000 keys.`;
-  $('growBig').innerHTML = `<div><b style="color:var(--bad)">${gm.total.toFixed(1)}x</b>modulo: the whole dataset copied this many times</div><div><b style="color:var(--accent)">${gv.total.toFixed(1)}x</b>consistent hashing</div><div><b>${(gm.total / gv.total).toFixed(1)}x</b>less data moved</div>`;
-  $('growChart').innerHTML = lineChart([
-    {ys: cum(gm), color: COL.mod, endLabel: 'modulo'},
-    {ys: cum(gv), color: COL.cv, endLabel: 'consistent'}], xs,
-    {max: Math.ceil(gm.total), fmt: v => v.toFixed(0) + 'x', xlabel: 'servers in the cluster', label: 'Cumulative data copied while growing'});
-  $('growKey').innerHTML = `<span>Lines show 100 virtual nodes. With 1 virtual node the total is ${g1.total.toFixed(1)}x but varies a lot (&plusmn;${g1.total_std.toFixed(2)}).</span>`;
-  let gt = `<tr><th class="f">Step</th><th>Modulo</th><th>1 vnode</th><th>100 vnodes</th></tr>`;
-  steps.forEach((s, k) => gt += `<tr><td>${s}</td><td>${pct0(gm.steps[k])}</td><td>${pct0(g1.steps[k])}</td><td class="win">${pct0(gv.steps[k])}</td></tr>`);
-  gt += `<tr><td>Total</td><td>${gm.total.toFixed(2)}x</td><td>${g1.total.toFixed(2)}x</td><td class="win">${gv.total.toFixed(2)}x</td></tr>`;
-  $('growTable').innerHTML = gt;
-
-  // 4. sweep
-  const sweepChart = act => barChart(S.sweep.map(e => ({
-    label: String(e.copy_cost),
-    bars: [{v: e.modulo[act].success.mean * 100, err: e.modulo[act].success.std * 100, color: COL.mod},
-           {v: e.consistent_vnodes[act].success.mean * 100, err: e.consistent_vnodes[act].success.std * 100, color: COL.cv}]})),
-    {min: 50, max: 90, fmt: v => v.toFixed(0) + '%', xlabel: 'cost of copying one key (capacity units)', label: 'Success vs copy cost', values: false});
-  $('sw3').innerHTML = sweepChart(2);
-  $('sw5').innerHTML = sweepChart(4);
-  const sw0 = S.sweep[0], swb = S.sweep.find(e => e.copy_cost === 25) || S.sweep[2], swl = S.sweep[S.sweep.length - 1];
-  const gap = (e, a) => (e.consistent_vnodes[a].success.mean - e.modulo[a].success.mean) * 100;
-  $('swTake').innerHTML = `With free copying the two are the same (act 3 gap ${gap(sw0, 2).toFixed(1)} points). The gap appears as moving data gets expensive (${gap(swb, 2).toFixed(1)} points in the default setting) and shrinks again at ${swl.copy_cost}, where both platforms are swamped by copying (${gap(swl, 2).toFixed(1)}). <b>The benefit of consistent hashing is exactly the data it does not have to move.</b> Real datasets are far bigger than 1,000 keys, so copying is expensive in practice.`;
-
-  // 5. balance
-  const B = X.balance, bl = Object.keys(B);
-  $('bal').innerHTML = barChart(bl.map((l, k) => ({label: ['modulo', '1 vnode', '100 vnodes'][k], bars: [{v: B[l].mean, err: B[l].std, color: [COL.mod, COL.c1, COL.cv][k]}]})),
-    {min: 0, max: 2.4, fmt: v => v.toFixed(2), values: true, label: 'Key imbalance'});
-  $('spread').innerHTML = barChart(KEYS.map((k, j) => ({label: ['modulo', '1 vnode', '100 vnodes'][j],
-    bars: [{v: A[k][2].success.std * 100, color: [COL.mod, COL.c1, COL.cv][j]}]})),
-    {min: 0, max: 8, fmt: v => v.toFixed(1), values: true, label: 'Standard deviation of success in act 3'});
-  $('balTake').innerHTML = `A fixed cluster is already well balanced by modulo (${B[bl[0]].mean.toFixed(2)}). With one point per server the ring is lopsided (${B[bl[1]].mean.toFixed(2)}) and unpredictable; 100 virtual nodes per server bring it back to ${B[bl[2]].mean.toFixed(2)} and make results repeatable (right chart, in percentage points).`;
-
-  // 6. hot key
-  let ht = `<tr><th class="f">Act</th><th>Modulo</th><th>Consistent + vnodes</th></tr>`;
-  S.acts.forEach((act, k) => {
-    const m = A.modulo[k].hot_share.mean, v = A.consistent_vnodes[k].hot_share.mean;
-    ht += `<tr><td>${k + 1}. ${act}</td><td>${A.modulo[k].failed.mean ? pct0(m) : '-'}</td><td>${A.consistent_vnodes[k].failed.mean ? pct0(v) : '-'}</td></tr>`;
-  });
-  $('hot').innerHTML = ht;
-  $('hotTake').innerHTML = `Almost every failed purchase comes from the one server that owns the opening night: it gets about 1,200 purchases per second and can do 1,000. <b>No way of placing keys can fix a key that is bigger than a server.</b> Replication or a cache in front of that key would help. They are outside this project, whose topic is partitioning.`;
-
-  // 7. summary
-  const a3 = A.consistent_vnodes[2], m3 = A.modulo[2], a5 = A.consistent_vnodes[4], m5 = A.modulo[4];
-  const t = X.balance;
-  $('fix').innerHTML = `<tr><th class="f">Problem</th><th class="f">Mechanism</th><th class="f">What we measured</th></tr>
-    <tr><td>Adding or losing a server reshuffles almost everything</td><td style="text-align:left">Consistent hashing</td><td style="text-align:left">Keys moved ${pct0(m3.keys_moved.mean)} &rarr; ${pct0(a3.keys_moved.mean)} (add), ${pct0(m5.keys_moved.mean)} &rarr; ${pct0(a5.keys_moved.mean)} (crash). Growing 3&rarr;8: ${gm.total.toFixed(1)}x &rarr; ${gv.total.toFixed(1)}x of the data copied.</td></tr>
-    <tr><td>Few points on the ring: uneven and unpredictable</td><td style="text-align:left">Virtual nodes</td><td style="text-align:left">Imbalance ${t[bl[1]].mean.toFixed(2)} &rarr; ${t[bl[2]].mean.toFixed(2)}. Spread of results in act 3: &plusmn;${(A.consistent[2].success.std * 100).toFixed(0)} &rarr; &plusmn;${(A.consistent_vnodes[2].success.std * 100).toFixed(0)} points.</td></tr>
-    <tr><td>Purchases lost while the cluster changes</td><td style="text-align:left">Both together</td><td style="text-align:left">Success in act 3: ${pct(m3.success.mean)} &rarr; ${pct(a3.success.mean)}. Act 5: ${pct(m5.success.mean)} &rarr; ${pct(a5.success.mean)}.</td></tr>
-    <tr><td>One show that is bigger than a server</td><td style="text-align:left">None of these (needs replication or a cache)</td><td style="text-align:left">${pct0(A.modulo[1].hot_share.mean)} of failures on one server in act 2, with or without the mechanisms.</td></tr>`;
-  $('method').innerHTML = `Method: ${N} runs per platform, each with its own traffic, server names and key names. 1,000 keys (1 opening night, 39 other tour shows, 960 background shows), 3 servers of 1,000 purchases per second, queue of 300, 1 second timeout, 8 simulated minutes. Copying one key costs ${25} capacity units on the sending and the receiving server, spread over 10 seconds. The replay in section 1 is seed ${S.representative_seed}, chosen by a fixed rule: closest to the average over acts 2 to 5.`;
-}
 </script>
 </body>
 </html>

@@ -117,10 +117,11 @@ Tag: `stage-3`
 
 Status: mostly DONE (44 tests pass).
 
-- DONE: the page has a per-act table, the averages over 10 runs (success, keys moved, response time), and sections for growth 3 to 8 servers (`exp3_growth`: modulo copies the data 4.1 times, consistent hashing 0.9 times), the cost-of-copying sweep (`exp4_study`: no benefit at cost 0, +7.7 points in act 3 and +5.7 in act 5 at the default 25), key balance, the hot key (about 100% of failures on one server) and a problem, mechanism, measured effect table.
-- DONE: one command builds it all: `python -m scripts.make_demo --study`.
-- DONE: latency split into opening night vs other shows (the overall P95 was identical on both sides, 200 ms, and said nothing).
-- TODO: report and slides: results vs the "Expect" lines, assumptions list from the README, future work (replication, caching, key migration, bounded loads). The README has a 10 minute presentation flow.
+- DONE: the page stays simple: live replay, per-act table, the opening-night server is tagged, wait split into opening night and other shows.
+- DONE: the evidence lives in the README "Results" section (averages over 10 runs, response time, growth 3 to 8 servers from `exp3_growth`, cost-of-copying sweep and averages from `exp4_study`, key balance, hot key share, mechanism table).
+- DONE: `python -m scripts.make_demo` builds the replay (seed closest to the average).
+- DONE: latency split into opening night vs other shows (the overall P95 was identical on both sides and said nothing).
+- TODO: report and slides: results vs the "Expect" lines, assumptions list from the README, future work (replication, caching, key migration, bounded loads). The README has a 10 minute presentation flow; the charts for the slides are in `results/`.
 
 Tag: `stage-4`
 

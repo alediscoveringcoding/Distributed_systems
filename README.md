@@ -14,24 +14,7 @@ Same traffic, same random seed, two platforms side by side.
 
 Users buy tickets constantly from every region (EU, NA, SA, Asia, Oceania). Each side shows per server: load, queue, rejected purchases, and which server holds the opening night. Plus tickets sold, success rate, P95 wait (opening night and other shows), keys moved.
 
-Under the live replay the same page has the evidence, in this order:
-
-1. Live replay of one run (what a buyer sees).
-2. The same story averaged over 10 independent runs, plus response time.
-3. Rebalancing: growing the cluster from 3 to 8 servers (how much data gets copied).
-4. Where the advantage comes from: success vs the cost of copying one key.
-5. Load balancing: key balance and run-to-run spread, with 1 vs 100 virtual nodes.
-6. The hot key: share of failures on the one server that holds the opening night.
-7. A table "problem, mechanism, what we measured".
-
-### What the numbers say (10 runs, default settings)
-
-- Acts 2 and 4 (cluster does not change): modulo and consistent hashing are within noise, because one hot key overloads one server whatever the scheme. About 100% of all failures happen on that one server.
-- Acts 3 and 5 (a server is added or lost): consistent hashing with 100 virtual nodes sells about 7 points more purchases and moves about 3 times fewer keys (24% vs 76% when adding, 25% vs 74% when a server crashes).
-- Growing 3 to 8 servers one at a time: modulo copies the whole dataset about 4.1 times, consistent hashing about 0.9 times.
-- With free copying (cost 0) there is no difference in success. The benefit is exactly the data that does not have to move.
-- 1 virtual node is lopsided (imbalance 1.86) and unpredictable (plus or minus 7 points between runs in act 3). 100 virtual nodes give 1.09 and plus or minus 2.5.
-- Honest trade-off: the new server receives all the moved keys, so when the opening night lives there its P95 wait is longer during the 10 seconds of copying.
+The page is only the replay and a summary table per act. The averaged results, charts and trade-offs are in [Results](#results) below.
 
 ### The story (acts)
 
@@ -53,6 +36,94 @@ Under the live replay the same page has the evidence, in this order:
 
 The last row is the main result. Placement fixes do not fix popularity. The usual fixes (replication, caching, key migration) are future work and out of scope.
 
+## Results
+
+All numbers below are simulated. They are averages over 10 independent runs (each run has its own traffic, server names and key names), mean ± standard deviation. Regenerate them with `python -m experiments.exp4_study`, `exp3_growth`, `exp1_partitioning` and `exp2_vnodes`. Charts are in `results/`.
+
+### The scenario, averaged (success rate of purchases)
+
+| Act | Modulo | Consistent, 1 vnode | Consistent, 100 vnodes | Keys moved (modulo / consistent) |
+|---|---|---|---|---|
+| 1. Small concert | 100.0% ± 0.0 | 100.0% ± 0.0 | 100.0% ± 0.0 | - |
+| 2. Tour announced | 74.1% ± 2.4 | 72.1% ± 11.3 | 75.4% ± 1.7 | - |
+| 3. Scale out | 68.9% ± 1.7 | 73.9% ± 7.0 | 76.6% ± 2.5 | 76% / 24% |
+| 4. Sale continues | 79.6% ± 2.0 | 76.0% ± 7.2 | 79.1% ± 2.4 | - |
+| 5. A server crashes | 68.1% ± 2.2 | 72.5% ± 8.7 | 73.8% ± 3.6 | 74% / 25% |
+
+- Acts 2 and 4 (cluster does not change): the three platforms are within noise. One hot key overloads one server whatever the scheme.
+- Acts 3 and 5 (a server is added or lost): consistent hashing with 100 vnodes sells 7.7 and 5.7 points more purchases and moves about 3 times fewer keys.
+- With 1 vnode the average looks similar but is unpredictable: ± 7 points between runs in act 3, against ± 2 with 100 vnodes.
+
+### Response time (P95 wait of purchases that succeeded)
+
+| Act | Opening night, modulo | Opening night, consistent + vnodes | Other shows, modulo | Other shows, consistent + vnodes |
+|---|---|---|---|---|
+| 1. Small concert | 1 ms | 1 ms | 1 ms | 1 ms |
+| 2. Tour announced | 238 ms | 237 ms | 230 ms | 229 ms |
+| 3. Scale out | 276 ms | 467 ms | 274 ms | 233 ms |
+| 4. Sale continues | 234 ms | 234 ms | 223 ms | 224 ms |
+| 5. A server crashes | 239 ms | 296 ms | 232 ms | 232 ms |
+
+- In the overloaded acts everyone on the opening-night server waits about the same, even buyers of unrelated shows that live on that server.
+- Honest trade-off: after a server is added the new server receives all the moved keys. When the opening night lives there, its wait grows during the 10 seconds of copying (act 3, large spread between runs). Over a crash the same happens to the servers that receive the dead server's keys.
+
+### Rebalancing: growing from 3 to 8 servers (50 runs, 10,000 keys)
+
+| Step | Modulo | 1 vnode | 100 vnodes |
+|---|---|---|---|
+| 3 to 4 | 75% | 26% | 25% |
+| 4 to 5 | 80% | 18% | 20% |
+| 5 to 6 | 83% | 18% | 17% |
+| 6 to 7 | 86% | 15% | 14% |
+| 7 to 8 | 87% | 13% | 12% |
+| Total (times the whole dataset is copied) | 4.12x | 0.89x | 0.88x |
+
+Modulo copies the whole dataset about 4.1 times while the cluster grows, consistent hashing about 0.9 times (4.7x less). Chart: `results/exp3_growth.png`.
+
+### Where the advantage comes from: cost of copying one key
+
+Same scenario, with the copy cost varied (default 25 capacity units).
+
+| Copy cost per key | Act 3 modulo | Act 3 consistent + vnodes | Act 5 modulo | Act 5 consistent + vnodes |
+|---|---|---|---|---|
+| 0 | 79.8% | 79.3% | 74.0% | 74.5% |
+| 10 | 77.1% | 78.3% | 72.6% | 74.2% |
+| 25 | 68.9% | 76.6% | 68.1% | 73.8% |
+| 50 | 66.9% | 73.8% | 68.0% | 73.0% |
+| 100 | 66.9% | 70.4% | 68.0% | 70.4% |
+
+With free copying there is no difference. The gap appears as moving data gets expensive and shrinks again when both sides are swamped by copying. The benefit of consistent hashing is the data it does not have to move. The cost is a model assumption, so we show the sweep. Chart: `results/exp4_cost_sweep.png`.
+
+### Load balancing: virtual nodes (3 servers, 50 runs)
+
+| | Modulo | Consistent, 1 vnode | Consistent, 100 vnodes |
+|---|---|---|---|
+| Imbalance (max / average keys, 1.0 is perfect) | 1.01 ± 0.01 | 1.86 ± 0.43 | 1.09 ± 0.06 |
+
+A fixed cluster is already well balanced by modulo. With one point per server the ring is lopsided. 100 virtual nodes bring it back close to 1.0 and make results repeatable. More in `results/exp2_vnodes.png`.
+
+### The hot key
+
+Share of all failed purchases that happen on the one server holding the opening night:
+
+| Act | Modulo | Consistent + vnodes |
+|---|---|---|
+| 2. Tour announced | 100% | 100% |
+| 3. Scale out | 86% | 100% |
+| 4. Sale continues | 100% | 100% |
+| 5. A server crashes | 92% | 100% |
+
+It gets about 1,200 purchases per second and can do 1,000. No way of placing keys fixes a key that is bigger than a server. Replication or a cache in front of that key would help; they are outside this project, whose topic is partitioning.
+
+### What each mechanism fixes
+
+| Problem | Mechanism | What we measured |
+|---|---|---|
+| Adding or losing a server reshuffles almost everything | Consistent hashing | Keys moved 76% to 24% (add), 74% to 25% (crash). Growing 3 to 8: 4.1x to 0.9x of the data copied |
+| Few points on the ring: uneven and unpredictable | Virtual nodes | Imbalance 1.86 to 1.09. Spread of results in act 3: ± 7 to ± 2 points |
+| Purchases lost while the cluster changes | Both together | Success in act 3: 68.9% to 76.6%. Act 5: 68.1% to 73.8% |
+| One show bigger than a server | None of these (needs replication or a cache) | 100% of failures on one server in act 2, with or without the mechanisms |
+
 ## Scope
 
 In scope: modulo hashing, consistent hashing, virtual nodes (a parameter), simulated servers with limited capacity, a minimal purchase request, traffic with a hot key, adding and removing servers with keys moved counted.
@@ -72,7 +143,7 @@ Everything we build comes from the "Our proposed solution" slide. The professor 
 | 3. Load balancing: virtual nodes | `vnodes` parameter, 1 to 1000 (Exp 2) |
 | 3. Load balancing: replication | Dropped (professor). Named as future work |
 | 4. Rebalancing: add or remove servers, measure keys moved | Acts 3 and 5, keys moved counted (Exp 1) |
-| Evaluation: server load, key movement, response time | Load bars, keys moved, P95 wait split into opening night and other shows (demo, Exp 3 and Exp 4). Exp 5 checks response time on real servers |
+| Evaluation: server load, key movement, response time | Load bars, keys moved, P95 wait split into opening night and other shows (demo, Results). Exp 5 checks response time on real servers |
 
 ## Quick start
 
@@ -82,13 +153,13 @@ source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 pytest
 
-python -m scripts.make_demo --study           # builds everything the page shows (about 3 minutes)
-python -m scripts.make_demo                   # later: reuses results/exp4_study.json (about 20 seconds)
+python -m scripts.make_demo                   # builds the replay (reuses results/exp4_study.json, about 20 seconds)
+python -m scripts.make_demo --study           # also reruns the 10-run study first (about 3 minutes)
 ```
 
 Then open `demo/index.html` in a browser (double click works, no server needed).
 
-`make_demo` plays the scenario in virtual time, runs the 10-run study, and writes `demo/out/run.js` (the replay) and `demo/out/extras.js` (averages and charts). The page replays with play, pause and a scrubber.
+`make_demo` plays the scenario in virtual time and writes `demo/out/run.js`. The page replays it with play, pause and a scrubber. The replay is the run closest to the 10-run average (a fixed rule, see assumptions).
 
 To look at a single run from the command line:
 
@@ -167,12 +238,11 @@ Experiments repeat 30 to 50 runs (different server names or seeds) and report me
 | Minutes | Show | Say |
 |---|---|---|
 | 0 to 1 | Slide: topic and the problem | A ticket sale goes from one small concert to a huge tour. Where does each purchase go? |
-| 1 to 4 | Page, section 1: press Play, pause at acts 2, 3, 5 | Act 2: one server saturates on both sides. Act 3: copying the moved keys eats the left side's capacity. Act 5: same when a server dies |
-| 4 to 5 | Section 2 | These are averages of 10 runs: no difference in acts 2 and 4, a clear difference in 3 and 5 |
-| 5 to 7 | Sections 3 and 4 | Modulo copies the data 4 times while growing, consistent hashing less than once. With free copying the advantage disappears |
-| 7 to 8 | Section 5 | 1 virtual node is lopsided and unpredictable, 100 fix it |
-| 8 to 9 | Section 6 | 100% of failures are on one server. Placement cannot fix a hot key. Replication or a cache would |
-| 9 to 10 | Section 7 | One table: problem, mechanism, measured effect. Limits: simulation, one copy-cost model |
+| 1 to 5 | Demo: press Play, pause at acts 2, 3, 5 | Act 2: one server saturates on both sides. Act 3: copying the moved keys eats the left side's capacity. Act 5: same when a server dies |
+| 5 to 6 | Slide: averages table (Results) | Averages of 10 runs: no difference in acts 2 and 4, a clear one in 3 and 5 |
+| 6 to 8 | Slides: growth 3 to 8 chart and copy-cost sweep | Modulo copies the data 4 times while growing, consistent hashing less than once. With free copying the advantage disappears |
+| 8 to 9 | Slide: 1 vs 100 vnodes, hot key share | 1 virtual node is lopsided and unpredictable. 100% of failures are on one server: placement cannot fix a hot key |
+| 9 to 10 | Slide: problem, mechanism, measured effect | Limits: simulation, one copy-cost model |
 
 ## References
 
