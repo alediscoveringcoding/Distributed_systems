@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TicketRush demo</title>
+<style>
+:root{--bg:#fafaf8;--card:#fff;--text:#1f1f1e;--muted:#6b6b66;--line:#e3e2dc;--ok:#2f8f5b;--bad:#c8402f;--track:#ebeae4;--accent:#3a6fd8;--chip:#efeee8}
+@media (prefers-color-scheme:dark){:root{--bg:#161616;--card:#1f1f1f;--text:#ececea;--muted:#9a9a94;--line:#333;--ok:#4cc38a;--bad:#ef6a57;--track:#2e2e2c;--accent:#6c9bff;--chip:#2a2a28}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:16px;max-width:1200px;margin-inline:auto}
+h1{font-size:20px;font-weight:600;margin:0 0 2px}
+.sub{color:var(--muted);font-size:13px;margin:0 0 14px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+button,select{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:5px 12px;cursor:pointer}
+button:hover{border-color:var(--muted)}
+input[type=range]{flex:1;min-width:160px;accent-color:var(--accent)}
+.acts{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.chip{background:var(--chip);color:var(--muted);border-radius:8px;padding:4px 10px;font-size:13px}
+.chip.on{background:var(--accent);color:#fff}
+.regions{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--muted);margin-bottom:12px}
+.regions b{color:var(--text);font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.panel h2{font-size:16px;margin:0}
+.panel .sub{margin:2px 0 10px}
+.srv{display:grid;grid-template-columns:30px 1fr;gap:8px;align-items:center;margin:8px 0}
+.srv .nm{font-size:13px;color:var(--muted)}
+.track{position:relative;height:12px;background:var(--track);border-radius:6px;overflow:hidden}
+.fill{height:100%;border-radius:6px}
+.mark{position:absolute;left:50%;top:0;bottom:0;width:2px;background:var(--text);opacity:.35}
+.info{font-size:12px;color:var(--muted);margin-top:3px}
+.info .bad{color:var(--bad);font-weight:600}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px;margin-top:12px}
+.stat{background:var(--chip);border-radius:8px;padding:8px 10px}
+.stat .l{font-size:11px;color:var(--muted)}
+.stat .v{font-size:18px;font-weight:600}
+.legend{font-size:12px;color:var(--muted);margin-top:10px}
+</style>
+</head>
+<body>
+<h1>TicketRush</h1>
+<p class="sub">Same traffic on both sides. Left has nothing. Right adds mechanisms, one replay at a time. Bar = incoming purchases vs server capacity (the line is 100%).</p>
+
+<div class="bar">
+  <button id="play">Play</button>
+  <select id="speed" aria-label="Speed"><option value="1">1x</option><option value="2" selected>2x</option><option value="4">4x</option><option value="8">8x</option></select>
+  <input id="scrub" type="range" min="0" max="0" value="0" aria-label="Timeline">
+  <span id="clock" class="sub" style="margin:0">0:00</span>
+</div>
+<div class="acts" id="acts"></div>
+<div class="regions" id="regions"></div>
+<div class="grid"><div class="panel" id="L"></div><div class="panel" id="R"></div></div>
+<p class="legend">Failed = rejected (queue full) or timed out. Keys moved are cold for a few seconds after a server is added and cost extra capacity.</p>
+
+<script src="out/run.js"></script>
+<script>
+const RUN = window.RUN, M = RUN.meta, F = RUN.frames;
+const $ = id => document.getElementById(id);
+let i = 0, playing = false, timer = null;
+const scrub = $('scrub'); scrub.max = F.length - 1;
+
+$('acts').innerHTML = M.acts.map((a, k) => `<span class="chip" id="act${k}">${k + 1}. ${a.name}</span>`).join('');
+const fmt = n => n.toLocaleString('en-US');
+const clock = f => { const s = Math.floor(f.tick * M.tick_ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+
+function panel(el, title, sub, side, f) {
+  const cap = M.capacity_rps;
+  const rows = side.servers.map(s => {
+    const load = s.arrived_rps / cap;
+    const over = load > 1 || s.failed_rps > 0;
+    const w = Math.min(load, 2) / 2 * 100;
+    return `<div class="srv"><span class="nm">${s.name}</span><div>
+      <div class="track"><div class="fill" style="width:${w}%;background:${over ? 'var(--bad)' : 'var(--ok)'}"></div><div class="mark"></div></div>
+      <div class="info">${Math.round(load * 100)}% load${s.failed_rps ? ` &middot; <span class="bad">${fmt(s.failed_rps)}/s failed</span>` : ''} &middot; queue ${s.queue}</div></div></div>`;
+  }).join('');
+  const km = side.keys_moved == null ? '-' : Math.round(side.keys_moved * 100) + '%';
+  el.innerHTML = `<h2>${title}</h2><p class="sub">${sub}</p>${rows}
+    <div class="stats">
+      <div class="stat"><div class="l">Tickets sold</div><div class="v">${fmt(side.sold)}</div></div>
+      <div class="stat"><div class="l">Failed purchases</div><div class="v">${fmt(side.failed)}</div></div>
+      <div class="stat"><div class="l">Success now</div><div class="v">${Math.round(side.success * 100)}%</div></div>
+      <div class="stat"><div class="l">P95 wait</div><div class="v">${side.p95_ms} ms</div></div>
+      <div class="stat"><div class="l">Keys moved</div><div class="v">${km}</div></div>
+    </div>`;
+}
+
+function render() {
+  const f = F[i];
+  panel($('L'), 'Without anything', 'Modulo hashing', f.left, f);
+  panel($('R'), 'With mechanisms', M.right_label, f.right, f);
+  M.acts.forEach((a, k) => $('act' + k).classList.toggle('on', k === f.act));
+  $('regions').innerHTML = M.regions.map(r => `<span>${r} <b>${fmt(f.region_rps[r])}</b>/s</span>`).join('');
+  $('clock').textContent = clock(f);
+  scrub.value = i;
+}
+function tick() { if (i < F.length - 1) { i++; render(); } else stop(); }
+function start() { if (i >= F.length - 1) i = 0; playing = true; $('play').textContent = 'Pause'; loop(); }
+function stop() { playing = false; $('play').textContent = 'Play'; clearInterval(timer); }
+function loop() { clearInterval(timer); timer = setInterval(tick, 100 / Number($('speed').value)); }
+$('play').onclick = () => playing ? stop() : start();
+$('speed').onchange = () => { if (playing) loop(); };
+scrub.oninput = () => { i = Number(scrub.value); render(); };
+render();
+</script>
+</body>
+</html>
