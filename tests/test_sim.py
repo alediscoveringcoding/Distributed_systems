@@ -26,7 +26,7 @@ def test_server_times_out_old_requests():
     assert res["timed_out"] == 9 and res["served"] == 0
 
 
-def test_cold_request_costs_more_capacity():
+def test_request_cost_uses_more_capacity():
     s = SimServer("S1", capacity=9, queue_limit=100, timeout_ticks=50)
     for _ in range(9):
         s.offer(Request("k", 0, "EU", cost=3))
@@ -53,6 +53,26 @@ def test_same_seed_is_deterministic_and_modulo_sides_match():
     assert a == b
     assert a["frames"][-1]["left"]["sold"] == a["frames"][-1]["right"]["sold"]
     assert a["frames"][-1]["left"]["failed"] == a["frames"][-1]["right"]["failed"]
+
+
+def test_reserved_capacity_is_taken_first():
+    s = SimServer("S1", capacity=100, queue_limit=500, timeout_ticks=50)
+    for _ in range(100):
+        s.offer(Request("k", 0, "EU"))
+    res = s.step(0, reserved=60)
+    assert res["served"] == 40 and res["used"] == 100
+
+
+def test_scale_out_charges_copy_work_on_both_servers():
+    from core.modulo import ModuloPartitioner
+    from sim.platform import Platform
+    keys = [f"k{i}" for i in range(200)]
+    p = Platform("x", ModuloPartitioner(["S1", "S2", "S3"]), 100, 300, 10, copy_cost=10, migration_ticks=50)
+    p.add_server(0, "S4", keys)
+    moved = round(p.keys_moved * len(keys))
+    assert p.migration_units == moved * 2 * 10
+    assert p.migration_left == 50
+    assert sum(p.migration.values()) * 50 == p.migration_units
 
 
 def test_scale_out_records_keys_moved():

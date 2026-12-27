@@ -8,16 +8,18 @@ class Platform:
 
     def __init__(self, label: str, partitioner: Partitioner, capacity: int,
                  queue_limit: int, timeout_ticks: int,
-                 cold_multiplier: int, cold_ticks: int):
+                 copy_cost: int, migration_ticks: int):
         self.label = label
         self.partitioner = partitioner
         self.capacity = capacity
         self.queue_limit = queue_limit
         self.timeout_ticks = timeout_ticks
-        self.cold_multiplier = cold_multiplier
-        self.cold_ticks = cold_ticks
+        self.copy_cost = copy_cost
+        self.migration_ticks = migration_ticks
         self.servers = {n: self._new_server(n) for n in partitioner.servers}
-        self.cold_until: dict[str, int] = {}
+        self.migration: dict[str, float] = {}     # capacity units per tick, per server
+        self.migration_left = 0                   # ticks of copying still to do
+        self.migration_units = 0.0                # total copying work, for reporting and tests
         self.sold = 0
         self.failed = 0
         self.keys_moved: float | None = None
@@ -26,28 +28,35 @@ class Platform:
         return SimServer(name, self.capacity, self.queue_limit, self.timeout_ticks)
 
     def add_server(self, tick: int, name: str, keys: list[str]) -> None:
+        """Add a server. Every key that changes owner must be copied, which costs
+        `copy_cost` capacity on the old owner and on the new owner."""
         before = ownership(self.partitioner, keys)
         self.partitioner.add_server(name)
         self.servers[name] = self._new_server(name)
         after = ownership(self.partitioner, keys)
+        work = {n: 0.0 for n in self.servers}
         for k in keys:
             if before[k] != after[k]:
-                self.cold_until[k] = tick + self.cold_ticks
+                work[before[k]] += self.copy_cost
+                work[after[k]] += self.copy_cost
+        self.migration = {n: w / self.migration_ticks for n, w in work.items()}
+        self.migration_left = self.migration_ticks
+        self.migration_units = sum(work.values())
         self.keys_moved = keys_moved(before, after)
 
     def step(self, tick: int, requests: list[tuple[str, str]]) -> dict:
         stats = {n: {"arrived": 0, "rejected": 0} for n in self.servers}
         for key, region in requests:
             name = self.partitioner.get_server(key)
-            cost = self.cold_multiplier if tick < self.cold_until.get(key, -1) else 1
             stats[name]["arrived"] += 1
-            if not self.servers[name].offer(Request(key, tick, region, cost)):
+            if not self.servers[name].offer(Request(key, tick, region)):
                 stats[name]["rejected"] += 1
                 self.failed += 1
         waits: list[int] = []
         out = {}
         for name, server in self.servers.items():
-            res = server.step(tick)
+            reserved = self.migration.get(name, 0.0) if self.migration_left > 0 else 0.0
+            res = server.step(tick, reserved)
             self.sold += res["served"]
             self.failed += res["timed_out"]
             waits.extend(res["waits"])
@@ -59,4 +68,6 @@ class Platform:
                 "used": res["used"],
                 "queue": len(server.queue),
             }
+        if self.migration_left > 0:
+            self.migration_left -= 1
         return {"servers": out, "waits": waits}

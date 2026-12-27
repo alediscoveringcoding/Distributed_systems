@@ -37,7 +37,7 @@ def build_partitioner(kind: str, names: list[str]) -> Partitioner:
 
 def make_platform(label: str, kind: str, cfg: Config) -> Platform:
     return Platform(label, build_partitioner(kind, list(cfg.servers)), cfg.capacity,
-                    cfg.queue_limit, cfg.timeout_ticks, cfg.cold_multiplier, cfg.cold_ticks)
+                    cfg.queue_limit, cfg.timeout_ticks, cfg.copy_cost, cfg.migration_ticks)
 
 
 def _acc() -> dict:

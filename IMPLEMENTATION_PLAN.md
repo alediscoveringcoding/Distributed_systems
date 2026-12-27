@@ -41,7 +41,7 @@ exp,partitioner,vnodes,servers,traffic,run,server,keys,requests,imbalance,cv,avg
 ## Simulator spec (sim/)
 
 - `SimServer`: capacity per tick (start: 100 = 1,000 req/s), queue limit (start: 300), timeout (start: 10 ticks). Each tick it serves up to capacity, rejects arrivals over the queue limit, fails requests that wait past the timeout.
-- Cold keys: after `add_server`, moved keys cost 3x capacity for 30 ticks.
+- Migration cost: after `add_server`, every key that changes owner costs 25 capacity units on the old owner and on the new owner, spread over 100 ticks (10 s). Cost depends on how many keys move, not on which ones.
 - `scenario.py` defines arrivals per tick for each act, region mix, and the key chosen per request (opening night gets 50% in acts 2 to 4). All numbers live in one config block.
 - `run.py`: builds the left platform (always modulo) and the right one from `--right modulo|consistent|consistent_vnodes`, runs both with the same seed, writes `demo/out/run.json`.
 
@@ -56,7 +56,7 @@ Start parameters (tune until the story is visible, then freeze and report them):
 
 ## Stage 0: baseline platform, full scenario, modulo on both sides
 
-Status: DONE. `pytest` passes, `python -m sim.run --right modulo` writes `demo/out/run.js`, `demo/index.html` plays it. Baseline numbers (seed 42): success 100% in act 1, about 73% in act 2, 79% in act 3, 81% in act 4, modulo moves 76% of keys at scale out.
+Status: DONE. `pytest` passes, `python -m sim.run --right modulo` writes `demo/out/run.js`, `demo/index.html` plays it. Baseline numbers (seed 42): success 100% in act 1, about 73% in act 2, 70% in act 3, 81% in act 4, modulo moves 76% of keys at scale out.
 
 Done when: `python -m sim.run --right modulo` writes `run.json`, the page plays all 4 acts, left and right are identical, and you can see purchases failing in acts 2 and 4.
 
@@ -72,6 +72,8 @@ Expect: modulo moves about 75% of keys at act 3. The hot server saturates from a
 Tag: `stage-0`
 
 ## Stage 1: consistent hashing on the right
+
+Status: DONE. 29 tests pass. `exp1_partitioning` over 50 runs (10,000 keys): modulo imbalance 1.01, moves 75% of keys 3 to 4; consistent with 1 vnode imbalance 1.86 +/- 0.43, moves 25% +/- 18%; with 100 vnodes imbalance 1.09, moves 25% +/- 2%. Over 10 scenario runs (different seeds and server names), success in act 2 / 3 / 4: left 73.5 / 70.1 / 80.8%, consistent 1 vnode 63 / 67 / 70% (+/- 11), consistent 100 vnodes 76 / 78 / 80% (+/- 2.5).
 
 Done when: `--right consistent` plays, and the page shows the keys-moved number for both sides at act 3.
 

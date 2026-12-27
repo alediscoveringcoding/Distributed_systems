@@ -30,8 +30,9 @@ class SimServer:
         self.queue.append(req)
         return True
 
-    def step(self, tick: int) -> dict:
-        budget = self.capacity
+    def step(self, tick: int, reserved: float = 0) -> dict:
+        """`reserved` capacity is taken away first (e.g. copying keys to another server)."""
+        budget = self.capacity - min(reserved, self.capacity)
         served = 0
         timed_out = 0
         waits: list[int] = []

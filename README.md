@@ -20,7 +20,7 @@ Users buy tickets constantly from every region (EU, NA, SA, Asia, Oceania). Each
 |---|---|---|
 | 1. Small concert | One show on sale, light traffic | Both sides fine |
 | 2. Tour announced | 40 shows on sale, traffic jumps about 10x, opening night gets half of it | Hot server saturates, purchases start failing |
-| 3. Scale out | Ops adds a 4th server mid-sale | Modulo moves about 75% of keys, consistent about 25%. Moved keys are briefly cold, so the left dips hard |
+| 3. Scale out | Ops adds a 4th server mid-sale | Modulo moves about 75% of keys, consistent about 25%. Copying the moved keys eats capacity on the servers involved, so the left dips hard |
 | 4. Sale continues | Opening night is still hammered | Right balances everything else, but the hot server still saturates |
 
 ### What each mechanism fixes (and what it does not)
@@ -107,7 +107,7 @@ Experiments repeat 30 to 50 runs (different server names or seeds) and report me
 ## Simulation assumptions (we state these in the report)
 
 - Each simulated server has fixed capacity per tick and a bounded queue. Requests over the queue limit are rejected, requests waiting too long time out. This is what makes a server "fail".
-- After a server is added, moved keys are cold for a few seconds and cost extra capacity. This is our model of data movement, not a measurement.
+- After a server is added, every key that changes owner has to be copied. Each copy costs 25 capacity units on the old owner and on the new owner, spread over 10 seconds. This is our model of data movement, not a measurement.
 - Regions are only shown on the page (requests per second by region). Routing is client side by key, so region never decides the server and adds no delay.
 - Parameters (capacity, queue size, request rates) are tuned so the story is visible and are listed in `sim/scenario.py`.
 - md5 instead of `hash()`: Python randomizes `hash()` per process, so results would change on every run.

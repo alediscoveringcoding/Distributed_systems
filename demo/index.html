@@ -51,7 +51,7 @@ input[type=range]{flex:1;min-width:160px;accent-color:var(--accent)}
 <div class="acts" id="acts"></div>
 <div class="regions" id="regions"></div>
 <div class="grid"><div class="panel" id="L"></div><div class="panel" id="R"></div></div>
-<p class="legend">Failed = rejected (queue full) or timed out. Keys moved are cold for a few seconds after a server is added and cost extra capacity.</p>
+<p class="legend">Failed = rejected (queue full) or timed out. After a server is added, copying the moved keys uses capacity on the servers involved for about 10 seconds.</p>
 
 <script src="out/run.js"></script>
 <script>

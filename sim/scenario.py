@@ -46,8 +46,8 @@ class Config:
     capacity: int = 100              # purchases per tick per server
     queue_limit: int = 300
     timeout_ticks: int = 10          # 1 second
-    cold_multiplier: int = 3         # cost of a request for a key that just moved
-    cold_ticks: int = 30             # 3 seconds
+    copy_cost: int = 25              # capacity units to copy one moved key (paid by sender and receiver)
+    migration_ticks: int = 100       # the copying is spread over 10 seconds
     acts: list = field(default_factory=lambda: list(ACTS))
 
     @property
