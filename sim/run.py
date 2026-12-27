@@ -12,10 +12,12 @@ import random
 from pathlib import Path
 
 from core.base import Partitioner
-from core.metrics import percentile
+from collections import Counter
+
+from core.metrics import hist_percentile
 from core.modulo import ModuloPartitioner
 from sim.platform import Platform
-from sim.scenario import ALL_KEYS, REGIONS, Config, act_index, requests_for_tick
+from sim.scenario import REGIONS, Config, act_index, requests_for_tick
 
 RIGHT_LABELS = {
     "modulo": "Baseline (same as left)",
@@ -41,24 +43,35 @@ def make_platform(label: str, kind: str, cfg: Config) -> Platform:
                     cfg.queue_limit, cfg.timeout_ticks, cfg.copy_cost, cfg.migration_ticks)
 
 
+def new_waits() -> dict:
+    """Wait times of served purchases in whole ms, split into opening night vs everything else."""
+    return {"hot": Counter(), "other": Counter()}
+
+
+def tally(waits: dict, pairs: list, cfg: Config) -> None:
+    for ticks, key in pairs:
+        waits["hot" if key == cfg.hot else "other"][round(ticks * cfg.tick_ms)] += 1
+
+
 def _acc() -> dict:
-    return {"servers": {}, "waits": []}
+    return {"servers": {}, "waits": new_waits()}
 
 
-def _add(acc: dict, frame: dict) -> None:
+def _add(acc: dict, frame: dict, cfg: Config) -> None:
     for name, s in frame["servers"].items():
         a = acc["servers"].setdefault(
             name, {"arrived": 0, "served": 0, "rejected": 0, "timed_out": 0, "used": 0})
         for k in ("arrived", "served", "rejected", "timed_out", "used"):
             a[k] += s[k]
         a["queue"] = s["queue"]
-    acc["waits"].extend(frame["waits"])
+    tally(acc["waits"], frame["waits"], cfg)
 
 
 def _emit(acc: dict, platform: Platform, cfg: Config) -> dict:
     secs = cfg.window * cfg.tick_ms / 1000
     servers = []
     served = failed = 0
+    hot_owner = platform.partitioner.get_server(cfg.hot)
     for name, a in acc["servers"].items():
         served += a["served"]
         failed += a["rejected"] + a["timed_out"]
@@ -69,6 +82,7 @@ def _emit(acc: dict, platform: Platform, cfg: Config) -> dict:
             "failed_rps": round((a["rejected"] + a["timed_out"]) / secs),
             "util": round(a["used"] / (cfg.capacity * cfg.window), 3),
             "queue": a["queue"],
+            "hot": name == hot_owner,
         })
     done = served + failed
     return {
@@ -76,7 +90,8 @@ def _emit(acc: dict, platform: Platform, cfg: Config) -> dict:
         "sold": platform.sold,
         "failed": platform.failed,
         "success": round(served / done, 3) if done else 1.0,
-        "p95_ms": percentile(acc["waits"], 95) * cfg.tick_ms,
+        "wait_hot_ms": hist_percentile(acc["waits"]["hot"], 95),
+        "wait_other_ms": hist_percentile(acc["waits"]["other"], 95),
         "keys_moved": platform.keys_moved,
     }
 
@@ -90,20 +105,21 @@ def simulate(right_kind: str, cfg: Config | None = None) -> dict:
     frames = []
     acc_l, acc_r = _acc(), _acc()
     region_counts = {r: 0 for r in REGIONS}
-    per_act = [{p: {"served": 0, "failed": 0, "waits": []} for p in ("left", "right")}
+    per_act = [{p: {"served": 0, "failed": 0, "failed_hot": 0, "waits": new_waits()}
+                for p in ("left", "right")}
                for _ in cfg.acts]
     moved_log: dict[int, dict] = {}
 
     for tick in range(cfg.total_ticks):
         a = act_index(cfg, tick)
         if tick == cfg.scale_out_tick:
-            left.add_server(tick, cfg.new_server + cfg.name_suffix, ALL_KEYS)
-            right.add_server(tick, cfg.new_server + cfg.name_suffix, ALL_KEYS)
+            left.add_server(tick, cfg.new_server + cfg.name_suffix, cfg.all_keys)
+            right.add_server(tick, cfg.new_server + cfg.name_suffix, cfg.all_keys)
             moved_log[a] = {"left": left.keys_moved, "right": right.keys_moved}
         if tick == cfg.crash_tick:
             crashed = cfg.crash_server + cfg.name_suffix
-            per_act[a]["left"]["failed"] += left.remove_server(tick, crashed, ALL_KEYS)
-            per_act[a]["right"]["failed"] += right.remove_server(tick, crashed, ALL_KEYS)
+            per_act[a]["left"]["failed"] += left.remove_server(tick, crashed, cfg.all_keys)
+            per_act[a]["right"]["failed"] += right.remove_server(tick, crashed, cfg.all_keys)
             moved_log[a] = {"left": left.keys_moved, "right": right.keys_moved}
 
         reqs = requests_for_tick(cfg, tick, rng)
@@ -112,15 +128,19 @@ def simulate(right_kind: str, cfg: Config | None = None) -> dict:
 
         fl = left.step(tick, reqs)
         fr = right.step(tick, reqs)
-        _add(acc_l, fl)
-        _add(acc_r, fr)
+        _add(acc_l, fl, cfg)
+        _add(acc_r, fr, cfg)
 
-        for side, frame in (("left", fl), ("right", fr)):
+        for side, plat, frame in (("left", left, fl), ("right", right, fr)):
             bucket = per_act[a][side]
-            for s in frame["servers"].values():
+            hot_owner = plat.partitioner.get_server(cfg.hot)
+            for name, s in frame["servers"].items():
+                lost = s["rejected"] + s["timed_out"]
                 bucket["served"] += s["served"]
-                bucket["failed"] += s["rejected"] + s["timed_out"]
-            bucket["waits"].extend(frame["waits"])
+                bucket["failed"] += lost
+                if name == hot_owner:
+                    bucket["failed_hot"] += lost
+            tally(bucket["waits"], frame["waits"], cfg)
 
         if (tick + 1) % cfg.window == 0:
             secs = cfg.window * cfg.tick_ms / 1000
@@ -136,6 +156,7 @@ def simulate(right_kind: str, cfg: Config | None = None) -> dict:
                 done = b["served"] + b["failed"]
                 frame[side]["act_success"] = round(b["served"] / done, 3) if done else 1.0
                 frame[side]["act_failed"] = b["failed"]
+                frame[side]["act_hot_share"] = round(b["failed_hot"] / b["failed"], 3) if b["failed"] else 0.0
                 frame[side]["migration"] = (None if plat.keys_moved is None
                                             else round(1 - plat.migration_left / cfg.migration_ticks, 3))
             frames.append(frame)
@@ -149,9 +170,11 @@ def simulate(right_kind: str, cfg: Config | None = None) -> dict:
             b = buckets[side]
             done = b["served"] + b["failed"]
             row[side] = {
-                "success": round(b["served"] / done, 3) if done else 1.0,
+                "success": round(b["served"] / done, 4) if done else 1.0,
                 "failed": b["failed"],
-                "p95_ms": percentile(b["waits"], 95) * cfg.tick_ms,
+                "wait_hot_ms": hist_percentile(b["waits"]["hot"], 95),
+                "wait_other_ms": hist_percentile(b["waits"]["other"], 95),
+                "hot_share": round(b["failed_hot"] / b["failed"], 3) if b["failed"] else 0.0,
             }
         summary.append(row)
 
@@ -174,12 +197,13 @@ def simulate(right_kind: str, cfg: Config | None = None) -> dict:
 
 def print_summary(result: dict) -> None:
     print(f"\nLeft: {result['meta']['left_label']}   Right: {result['meta']['right_label']}\n")
-    print(f"{'Act':<18}{'side':<7}{'success':>9}{'failed':>10}{'p95 wait':>11}")
+    print(f"{'Act':<18}{'side':<7}{'success':>9}{'failed':>10}{'opening':>9}{'others':>9}{'hot srv share':>15}")
     for row in result["summary"]:
         for side in ("left", "right"):
             s = row[side]
             name = row["act"] if side == "left" else ""
-            print(f"{name:<18}{side:<7}{s['success']*100:>8.1f}%{s['failed']:>10}{s['p95_ms']:>9.0f}ms")
+            print(f"{name:<18}{side:<7}{s['success']*100:>8.1f}%{s['failed']:>10}"
+                  f"{s['wait_hot_ms']:>7}ms{s['wait_other_ms']:>7}ms{s['hot_share']*100:>13.0f}%")
     print()
     for row in result["summary"]:
         km = row["keys_moved"]
@@ -198,7 +222,7 @@ def main() -> None:
 
     cfg = Config()
     if args.seed is not None:
-        cfg = Config(seed=args.seed, name_suffix=f"-{args.seed}")
+        cfg = Config.for_seed(args.seed)
     result = simulate(args.right, cfg)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

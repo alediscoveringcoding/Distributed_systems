@@ -57,7 +57,7 @@ Start parameters (tune until the story is visible, then freeze and report them):
 
 ## Stage 0: baseline platform, full scenario, modulo on both sides
 
-Status: DONE. `pytest` passes, `python -m sim.run --right modulo` writes `demo/out/run.js`, `demo/index.html` plays it. Baseline numbers (demo run, seed 7): success 100% in act 1, 74% in act 2, 70% in act 3, 81% in act 4, 67% in act 5; modulo moves 76% of keys at scale out and 73% when a server is removed.
+Status: DONE. `pytest` passes, `python -m sim.run --right modulo` writes `demo/out/run.js`, `demo/index.html` plays it. Modulo, average of 10 runs: success 100% in act 1, 74% in act 2, 69% in act 3, 80% in act 4, 68% in act 5; it moves 76% of keys at scale out and 74% when a server is removed.
 
 Done when: `python -m sim.run --right modulo` writes `run.json`, the page plays all 4 acts, left and right are identical, and you can see purchases failing in acts 2 and 4.
 
@@ -74,7 +74,7 @@ Tag: `stage-0`
 
 ## Stage 1: consistent hashing on the right
 
-Status: DONE. 29 tests pass. `exp1_partitioning` over 50 runs (10,000 keys): modulo imbalance 1.01, moves 75% of keys 3 to 4; consistent with 1 vnode imbalance 1.86 +/- 0.43, moves 25% +/- 18%; with 100 vnodes imbalance 1.09, moves 25% +/- 2%. Over 10 scenario runs (different seeds and server names), success in act 2 / 3 / 4: left 73.5 / 70.1 / 80.8%, consistent 1 vnode 63 / 67 / 70% (+/- 11), consistent 100 vnodes 76 / 78 / 80% (+/- 2.5). The demo plays run 7, the closest to those averages (vnodes: 72.8 / 77.9 / 81.2%, left: 73.7 / 69.9 / 80.8%). Act 5 (server removed): left 67.3%, consistent 1 vnode 64.7%, 100 vnodes 74.5% on average; keys moved 73% vs 25%. Report with averages, not with one run.
+Status: DONE. 29 tests pass. `exp1_partitioning` over 50 runs (10,000 keys): modulo imbalance 1.01, moves 75% of keys 3 to 4; consistent with 1 vnode imbalance 1.86 +/- 0.43, moves 25% +/- 18%; with 100 vnodes imbalance 1.09, moves 25% +/- 2%. Over 10 scenario runs (each with its own traffic, server names and key names), success in act 2 / 3 / 4 / 5: modulo 74.1 / 68.9 / 79.6 / 68.1%, consistent 1 vnode 72.1 / 73.9 / 76.0 / 72.5% (+/- 7 to 11), consistent 100 vnodes 75.4 / 76.6 / 79.1 / 73.8% (+/- 2 to 4). Keys moved: 76% vs 24% (add), 74% vs 25% (crash). The demo replays seed 5, the closest to those averages by a fixed rule. Report with averages, not with one run.
 
 Done when: `--right consistent` plays, and the page shows the keys-moved number for both sides at act 3.
 
@@ -101,11 +101,13 @@ Tag: `stage-2`
 
 ## Stage 3: real servers, validate the simulator
 
-Done when: exp3 produces a CSV and a plot of requests per server next to keys per server, and the numbers agree in shape with the simulator.
+Status: TODO. The experiment is named `exp5_hotkeys` because exp3 is the growth experiment and exp4 the 10-run study (both DONE, see Stage 4).
+
+Done when: exp5 produces a CSV and a plot of requests per server next to keys per server, and the numbers agree in shape with the simulator.
 
 - `server/app.py`: FastAPI node. `GET /concerts/{id}` and `POST /concerts/{id}/buy`, with `asyncio.sleep(0.005)` inside `asyncio.Semaphore(10)`. `/stats` and `/reset`.
 - `scripts/start_servers.py`: 3 uvicorn processes on 8001 to 8003, clean shutdown.
-- `experiments/exp3_hotkeys.py`: `httpx.AsyncClient`, bounded concurrency, routes with the partitioner, records latency. Configs: {modulo, consistent 1 vnode, consistent 100 vnodes} x {uniform, hot key 70%}, 20,000 requests, repeated 5 to 10 times.
+- `experiments/exp5_hotkeys.py`: `httpx.AsyncClient`, bounded concurrency, routes with the partitioner, records latency. Configs: {modulo, consistent 1 vnode, consistent 100 vnodes} x {uniform, hot key 70%}, 20,000 requests, repeated 5 to 10 times.
 
 Expect: with a hot key, one server gets at least 70% of requests in all three configs. Keys per server still look balanced.
 
@@ -113,9 +115,12 @@ Tag: `stage-3`
 
 ## Stage 4: polish and report
 
-- Summary screen at the end of the replay: the three replays side by side as a small table (success rate, failed purchases, keys moved, imbalance).
-- One-command demo script or Makefile target: runs the three `sim.run` configs and serves the page.
-- Report and slides: results vs the "Expect" lines, assumptions list from the README, future work (replication, caching, key migration, bounded loads).
+Status: mostly DONE (44 tests pass).
+
+- DONE: the page has a per-act table, the averages over 10 runs (success, keys moved, response time), and sections for growth 3 to 8 servers (`exp3_growth`: modulo copies the data 4.1 times, consistent hashing 0.9 times), the cost-of-copying sweep (`exp4_study`: no benefit at cost 0, +7.7 points in act 3 and +5.7 in act 5 at the default 25), key balance, the hot key (about 100% of failures on one server) and a problem, mechanism, measured effect table.
+- DONE: one command builds it all: `python -m scripts.make_demo --study`.
+- DONE: latency split into opening night vs other shows (the overall P95 was identical on both sides, 200 ms, and said nothing).
+- TODO: report and slides: results vs the "Expect" lines, assumptions list from the README, future work (replication, caching, key migration, bounded loads). The README has a 10 minute presentation flow.
 
 Tag: `stage-4`
 
@@ -148,6 +153,7 @@ Review, run, commit, tag, then the next stage.
 
 - [ ] Results match the "Expect" lines. If not, find the bug before writing the report.
 - [ ] Report lists the simulation assumptions and the frozen parameters.
-- [ ] Report says 3 fixed servers do not show consistent hashing's advantage, only keys moved does.
+- [ ] Report says 3 fixed servers do not show consistent hashing's advantage, only keys moved does (and the success gap in acts 3 and 5 comes from the cost of moving them).
+- [ ] Report says the copy cost is an assumption and shows the sweep.
 - [ ] Report says virtual nodes do not fix the hot show.
 - [ ] Demo runs from a clean clone with the README commands.

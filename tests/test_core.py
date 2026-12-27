@@ -76,3 +76,13 @@ def test_traffic_helpers():
     assert uniform(["a"], rng) == "a"
     m = [mixture([(1, ["a"]), (3, ["b"])], rng) for _ in range(10_000)]
     assert 0.72 < m.count("b") / len(m) < 0.78
+
+
+def test_hist_percentile_matches_the_list_version():
+    from collections import Counter
+    from core.metrics import hist_percentile
+    values = [1, 1, 2, 3, 3, 3, 7, 9, 9, 10]
+    h = Counter(values)
+    for p in (1, 50, 90, 95, 100):
+        assert hist_percentile(h, p) == percentile(values, p)
+    assert hist_percentile({}, 95) == 0

@@ -34,6 +34,20 @@ def percentile(values: Iterable[float], p: float) -> float:
     return s[rank - 1]
 
 
+def hist_percentile(hist: dict[int, int], p: float) -> int:
+    """Nearest-rank percentile of a histogram {value: count}."""
+    total = sum(hist.values())
+    if not total:
+        return 0
+    rank = max(1, math.ceil(p / 100 * total))
+    seen = 0
+    for value in sorted(hist):
+        seen += hist[value]
+        if seen >= rank:
+            return value
+    return max(hist)
+
+
 def ownership(partitioner: Partitioner, keys: Iterable[str]) -> dict[str, str]:
     """Snapshot of which server owns each key right now."""
     return {k: partitioner.get_server(k) for k in keys}

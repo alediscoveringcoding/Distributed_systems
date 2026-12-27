@@ -12,7 +12,26 @@ Same traffic, same random seed, two platforms side by side.
 - Left: the platform with nothing. Modulo hashing, 3 servers.
 - Right: the same platform, with one mechanism switched on per replay: baseline, then consistent hashing, then virtual nodes.
 
-Users buy tickets constantly from every region (EU, NA, SA, Asia, Oceania). Each side shows per server: load, queue, rejected purchases. Plus tickets sold, success rate, P95 wait, keys moved.
+Users buy tickets constantly from every region (EU, NA, SA, Asia, Oceania). Each side shows per server: load, queue, rejected purchases, and which server holds the opening night. Plus tickets sold, success rate, P95 wait (opening night and other shows), keys moved.
+
+Under the live replay the same page has the evidence, in this order:
+
+1. Live replay of one run (what a buyer sees).
+2. The same story averaged over 10 independent runs, plus response time.
+3. Rebalancing: growing the cluster from 3 to 8 servers (how much data gets copied).
+4. Where the advantage comes from: success vs the cost of copying one key.
+5. Load balancing: key balance and run-to-run spread, with 1 vs 100 virtual nodes.
+6. The hot key: share of failures on the one server that holds the opening night.
+7. A table "problem, mechanism, what we measured".
+
+### What the numbers say (10 runs, default settings)
+
+- Acts 2 and 4 (cluster does not change): modulo and consistent hashing are within noise, because one hot key overloads one server whatever the scheme. About 100% of all failures happen on that one server.
+- Acts 3 and 5 (a server is added or lost): consistent hashing with 100 virtual nodes sells about 7 points more purchases and moves about 3 times fewer keys (24% vs 76% when adding, 25% vs 74% when a server crashes).
+- Growing 3 to 8 servers one at a time: modulo copies the whole dataset about 4.1 times, consistent hashing about 0.9 times.
+- With free copying (cost 0) there is no difference in success. The benefit is exactly the data that does not have to move.
+- 1 virtual node is lopsided (imbalance 1.86) and unpredictable (plus or minus 7 points between runs in act 3). 100 virtual nodes give 1.09 and plus or minus 2.5.
+- Honest trade-off: the new server receives all the moved keys, so when the opening night lives there its P95 wait is longer during the 10 seconds of copying.
 
 ### The story (acts)
 
@@ -53,7 +72,7 @@ Everything we build comes from the "Our proposed solution" slide. The professor 
 | 3. Load balancing: virtual nodes | `vnodes` parameter, 1 to 1000 (Exp 2) |
 | 3. Load balancing: replication | Dropped (professor). Named as future work |
 | 4. Rebalancing: add or remove servers, measure keys moved | Acts 3 and 5, keys moved counted (Exp 1) |
-| Evaluation: server load, key movement, response time | Load bars, keys moved, P95 wait (demo and Exp 3) |
+| Evaluation: server load, key movement, response time | Load bars, keys moved, P95 wait split into opening night and other shows (demo, Exp 3 and Exp 4). Exp 5 checks response time on real servers |
 
 ## Quick start
 
@@ -63,22 +82,31 @@ source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 pytest
 
-python -m sim.run --right modulo               # baseline, both sides identical
-python -m sim.run --right consistent           # + consistent hashing
-python -m sim.run --right consistent_vnodes    # + virtual nodes
+python -m scripts.make_demo --study           # builds everything the page shows (about 3 minutes)
+python -m scripts.make_demo                   # later: reuses results/exp4_study.json (about 20 seconds)
 ```
 
 Then open `demo/index.html` in a browser (double click works, no server needed).
 
-`sim.run` plays the whole scenario in virtual time (a few seconds of CPU) and writes `demo/out/run.json`. The page replays it with play, pause and a scrubber.
+`make_demo` plays the scenario in virtual time, runs the 10-run study, and writes `demo/out/run.js` (the replay) and `demo/out/extras.js` (averages and charts). The page replays with play, pause and a scrubber.
+
+To look at a single run from the command line:
+
+```bash
+python -m sim.run --right modulo               # baseline, both sides identical
+python -m sim.run --right consistent           # + consistent hashing
+python -m sim.run --right consistent_vnodes    # + virtual nodes
+```
 
 Experiments:
 
 ```bash
 python -m experiments.exp1_partitioning   # modulo vs consistent, keys moved 3 to 4
 python -m experiments.exp2_vnodes         # 1, 10, 100, 1000 vnodes
-python scripts/start_servers.py           # 3 real FastAPI nodes
-python -m experiments.exp3_hotkeys        # real traffic, checks the simulator
+python -m experiments.exp3_growth         # grow 3 to 8 servers, data copied
+python -m experiments.exp4_study          # 10 seeds + cost-of-copying sweep (about 3 minutes)
+python scripts/start_servers.py           # 3 real FastAPI nodes (Stage 3)
+python -m experiments.exp5_hotkeys        # real traffic, checks the simulator (Stage 3)
 ```
 
 ## Structure
@@ -92,15 +120,16 @@ ticketrush/
 │   └── metrics.py         # imbalance, CV, percentile
 ├── sim/
 │   ├── server.py          # SimServer: capacity, queue, timeout
-│   ├── scenario.py        # the 4 acts, regions, traffic per tick
+│   ├── platform.py        # one platform: partitioner + servers + rebalancing cost
+│   ├── scenario.py        # the 5 acts, regions, traffic per tick, key names
 │   └── run.py             # runs both platforms, writes run.json
 ├── traffic/
 │   └── generator.py       # uniform, hot key, zipf (optional)
 ├── server/
 │   └── app.py             # real FastAPI node (used by exp3 only)
-├── experiments/
-├── demo/                  # static page that replays run.json
-├── scripts/
+├── experiments/           # exp1 partitioning, exp2 vnodes, exp3 growth, exp4 study (exp5 real servers: Stage 3)
+├── demo/                  # static page: replay + averages + charts
+├── scripts/               # make_demo.py (one command), start_servers.py (Stage 3)
 ├── results/
 └── tests/
 ```
@@ -113,7 +142,8 @@ Algorithms are plain Python with no FastAPI in them.
 - Imbalance = max load / average load. 1.0 is perfect, 3.0 on 3 servers means one server takes everything.
 - CV = standard deviation / mean of per-server load.
 - Success rate = completed purchases / attempted purchases.
-- P95 wait = 95th percentile of time from arrival to completion.
+- P95 wait = 95th percentile of time from arrival to completion, for purchases that succeeded. Reported separately for the opening night and for all other shows, because the opening night dominates the overall number.
+- Hot share = share of all failed purchases that happen on the server that holds the opening night.
 - Keys moved = % of keys whose owner changed after a server was added or removed.
 
 Experiments repeat 30 to 50 runs (different server names or seeds) and report mean and spread.
@@ -124,10 +154,25 @@ Experiments repeat 30 to 50 runs (different server names or seeds) and report me
 - After a server is added, every key that changes owner has to be copied. Each copy costs 25 capacity units on the old owner and on the new owner, spread over 10 seconds. This is our model of data movement, not a measurement.
 - Regions are only shown on the page (requests per second by region). Routing is client side by key, so region never decides the server and adds no delay.
 - Parameters (capacity, queue size, request rates) are tuned so the story is visible and are listed in `sim/scenario.py`.
-- The demo plays one run (seed 7, server names salted with `-7`). We picked it because it is the one closest to the average of 10 runs for both consistent hashing variants. The report uses the averages over 10 runs, not this single run, because where the hot show lands on the ring changes the result by several points. Try `python -m sim.run --right consistent_vnodes --seed 3` to see another run.
+- Every run (seed) has its own traffic, its own server names and its own key names. Without the key names, modulo would always be the same single draw and its average would mean nothing. The report uses the averages over 10 runs, not one run.
+- The demo replays one run (seed 5). It is picked by a fixed rule in `experiments/exp4_study.py`: the seed whose acts 2 to 5 are closest to the average for all three platforms. Try `python -m sim.run --right consistent_vnodes --seed 3` to see another run.
+- Wait times are inside a tick too: a request waits for the queue ahead of it plus its own handling time (1 ms at 1,000 purchases per second), never less. Failed purchases are not in the wait numbers.
+- The copy cost (25 units per key) is an assumption, and the result depends on it. That is why the page shows a sweep from 0 to 100: with 0 there is no benefit, with very high cost both sides are swamped.
 - A crashed server loses its queue. The dead server cannot send data, so only the servers that receive moved keys pay the copy cost.
 - md5 instead of `hash()`: Python randomizes `hash()` per process, so results would change on every run.
-- Exp 3 runs against real FastAPI nodes with `asyncio.sleep` and a semaphore, to check that the simulator behaves like real servers do.
+- Exp 5 (Stage 3) runs against real FastAPI nodes with `asyncio.sleep` and a semaphore, to check that the simulator behaves like real servers do.
+
+## Presenting it (10 minutes)
+
+| Minutes | Show | Say |
+|---|---|---|
+| 0 to 1 | Slide: topic and the problem | A ticket sale goes from one small concert to a huge tour. Where does each purchase go? |
+| 1 to 4 | Page, section 1: press Play, pause at acts 2, 3, 5 | Act 2: one server saturates on both sides. Act 3: copying the moved keys eats the left side's capacity. Act 5: same when a server dies |
+| 4 to 5 | Section 2 | These are averages of 10 runs: no difference in acts 2 and 4, a clear difference in 3 and 5 |
+| 5 to 7 | Sections 3 and 4 | Modulo copies the data 4 times while growing, consistent hashing less than once. With free copying the advantage disappears |
+| 7 to 8 | Section 5 | 1 virtual node is lopsided and unpredictable, 100 fix it |
+| 8 to 9 | Section 6 | 100% of failures are on one server. Placement cannot fix a hot key. Replication or a cache would |
+| 9 to 10 | Section 7 | One table: problem, mechanism, measured effect. Limits: simulation, one copy-cost model |
 
 ## References
 

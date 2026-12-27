@@ -6,13 +6,21 @@ Capacity per server = 100 purchases per tick = 1,000 per second.
 import math
 import random
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from traffic.generator import mixture
 
-HOT = "concert_0"                                         # opening night of the tour
-TOUR = [f"concert_{i}" for i in range(1, 40)]             # rest of the tour
-BACKGROUND = [f"other_{i}" for i in range(960)]           # every other show on the platform
-ALL_KEYS = [HOT] + TOUR + BACKGROUND                      # 1,000 keys
+@lru_cache(maxsize=None)
+def make_keys(salt: str = "") -> tuple:
+    """(hot, tour, background, all) key names. The salt changes where keys land on the servers,
+    so different seeds really are different draws of the same scenario."""
+    hot = f"{salt}concert_0"                              # opening night of the tour
+    tour = [f"{salt}concert_{i}" for i in range(1, 40)]   # rest of the tour
+    background = [f"{salt}other_{i}" for i in range(960)]  # every other show on the platform
+    return hot, tour, background, [hot] + tour + background   # 1,000 keys
+
+
+HOT, TOUR, BACKGROUND, ALL_KEYS = make_keys("")
 
 REGIONS = {"EU": 0.30, "NA": 0.30, "ASIA": 0.25, "SA": 0.08, "OCE": 0.07}
 
@@ -38,8 +46,9 @@ ACTS = [
 
 @dataclass
 class Config:
-    seed: int = 7                    # demo run: closest to the 10-run average (see README)
-    name_suffix: str = "-7"          # added to server names inside the ring, hidden on the page
+    seed: int = 5                    # demo run: the seed closest to the 10-run average (see README)
+    name_suffix: str = "-5"          # added to server names inside the ring, hidden on the page
+    key_salt: str = "5:"             # added to every key name (changes which server owns which key)
     tick_ms: int = 100
     window: int = 5                  # ticks per frame written to run.json
     servers: tuple = ("S1", "S2", "S3")
@@ -58,6 +67,19 @@ class Config:
     def total_ticks(self) -> int:
         return self.acts[-1].end
 
+    @classmethod
+    def for_seed(cls, seed: int, **overrides) -> "Config":
+        """A full independent draw: other traffic, other server names, other key names."""
+        return cls(seed=seed, name_suffix=f"-{seed}", key_salt=f"{seed}:", **overrides)
+
+    @property
+    def hot(self) -> str:
+        return make_keys(self.key_salt)[0]
+
+    @property
+    def all_keys(self) -> list[str]:
+        return make_keys(self.key_salt)[3]
+
 
 def act_index(cfg: Config, tick: int) -> int:
     for i, act in enumerate(cfg.acts):
@@ -74,10 +96,11 @@ def arrivals(rng: random.Random, rps: int, tick_ms: int) -> int:
 def requests_for_tick(cfg: Config, tick: int, rng: random.Random) -> list[tuple[str, str]]:
     """The (key, region) of every purchase attempted in this tick."""
     act = cfg.acts[act_index(cfg, tick)]
+    hot, tour, background, _ = make_keys(cfg.key_salt)
     groups = [
-        (act.hot_share, [HOT]),
-        (act.tour_share, TOUR),
-        (1 - act.hot_share - act.tour_share, BACKGROUND),
+        (act.hot_share, [hot]),
+        (act.tour_share, tour),
+        (1 - act.hot_share - act.tour_share, background),
     ]
     groups = [(w, k) for w, k in groups if w > 0]
     region_names = list(REGIONS)

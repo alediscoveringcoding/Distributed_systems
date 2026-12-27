@@ -8,6 +8,7 @@ class Request:
     arrival: int
     region: str
     cost: int = 1
+    offset: float = 0.0     # when inside its arrival tick it showed up (0..1)
 
 
 class SimServer:
@@ -31,11 +32,16 @@ class SimServer:
         return True
 
     def step(self, tick: int, reserved: float = 0) -> dict:
-        """`reserved` capacity is taken away first (e.g. copying keys to another server)."""
-        budget = self.capacity - min(reserved, self.capacity)
+        """`reserved` capacity is taken away first (e.g. copying keys to another server).
+
+        `waits` are (ticks, key) pairs: time in the queue plus the time to handle the
+        request itself, never less than the handling time of one purchase.
+        """
+        eff = self.capacity - min(reserved, self.capacity)
+        budget = eff
         served = 0
         timed_out = 0
-        waits: list[int] = []
+        waits: list[tuple[float, str]] = []
         while self.queue:
             head = self.queue[0]
             if tick - head.arrival > self.timeout_ticks:
@@ -47,6 +53,7 @@ class SimServer:
             self.queue.popleft()
             budget -= head.cost
             served += 1
-            waits.append(tick - head.arrival)
+            finished_at = (eff - budget) / eff          # fraction of this tick
+            waits.append((max(1 / eff, (tick - head.arrival) + finished_at - head.offset), head.key))
         used = self.capacity - max(budget, 0)
         return {"served": served, "timed_out": timed_out, "used": used, "waits": waits}

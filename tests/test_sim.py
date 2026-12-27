@@ -115,3 +115,52 @@ def test_crash_with_modulo_moves_most_keys_and_survivors_pay_on_both_sides():
     p.remove_server(0, "S2", keys)
     assert 0.65 < p.keys_moved < 0.80
     assert "S2" not in p.migration
+
+
+def test_waits_are_sub_tick_and_carry_the_key():
+    s = SimServer("S1", capacity=100, queue_limit=500, timeout_ticks=50)
+    for idx in range(100):
+        s.offer(Request(f"k{idx}", 0, "EU", offset=(idx + 0.5) / 100))
+    res = s.step(0)
+    waits = [w for w, _ in res["waits"]]
+    assert all(0.01 <= w <= 1.0 for w in waits)          # never below one purchase, never above a tick
+    assert res["waits"][0][1] == "k0"
+
+
+def test_a_queued_request_waits_whole_ticks_on_top():
+    s = SimServer("S1", capacity=10, queue_limit=500, timeout_ticks=50)
+    for _ in range(30):
+        s.offer(Request("k", 0, "EU"))
+    s.step(0)
+    s.step(1)
+    third = s.step(2)["waits"]
+    assert min(w for w, _ in third) >= 2.0               # arrived at tick 0, served in tick 2
+
+
+def test_key_salt_changes_where_keys_land():
+    from core.modulo import ModuloPartitioner
+    from sim.scenario import make_keys
+    names = ["S1", "S2", "S3"]
+    p = ModuloPartitioner(names)
+    owners = {p.get_server(make_keys(f"{seed}:")[0]) for seed in range(1, 11)}
+    assert len(owners) > 1                                # the opening night lands on different servers
+
+
+def test_for_seed_changes_traffic_names_and_keys():
+    a, b = Config.for_seed(1), Config.for_seed(2)
+    assert a.seed != b.seed and a.name_suffix != b.name_suffix
+    assert a.hot != b.hot and len(a.all_keys) == len(b.all_keys) == 1000
+
+
+def test_failures_are_attributed_to_the_server_holding_the_hot_key():
+    r = simulate("modulo", SMALL)
+    act2 = r["summary"][1]
+    assert act2["left"]["failed"] > 0
+    assert 0.5 < act2["left"]["hot_share"] <= 1.0
+    assert r["summary"][0]["left"]["hot_share"] == 0.0     # nothing fails in act 1
+
+
+def test_frames_flag_the_server_that_owns_the_hot_key():
+    r = simulate("modulo", SMALL)
+    for f in r["frames"][::20]:
+        assert sum(1 for s in f["left"]["servers"] if s["hot"]) == 1

@@ -60,13 +60,14 @@ class Platform:
 
     def step(self, tick: int, requests: list[tuple[str, str]]) -> dict:
         stats = {n: {"arrived": 0, "rejected": 0} for n in self.servers}
-        for key, region in requests:
+        n = max(len(requests), 1)
+        for idx, (key, region) in enumerate(requests):
             name = self.partitioner.get_server(key)
             stats[name]["arrived"] += 1
-            if not self.servers[name].offer(Request(key, tick, region)):
+            if not self.servers[name].offer(Request(key, tick, region, offset=(idx + 0.5) / n)):
                 stats[name]["rejected"] += 1
                 self.failed += 1
-        waits: list[int] = []
+        waits: list[tuple[float, str]] = []
         out = {}
         for name, server in self.servers.items():
             reserved = self.migration.get(name, 0.0) if self.migration_left > 0 else 0.0
