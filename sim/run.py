@@ -92,11 +92,19 @@ def simulate(right_kind: str, cfg: Config | None = None) -> dict:
     region_counts = {r: 0 for r in REGIONS}
     per_act = [{p: {"served": 0, "failed": 0, "waits": []} for p in ("left", "right")}
                for _ in cfg.acts]
+    moved_log: dict[int, dict] = {}
 
     for tick in range(cfg.total_ticks):
+        a = act_index(cfg, tick)
         if tick == cfg.scale_out_tick:
             left.add_server(tick, cfg.new_server + cfg.name_suffix, ALL_KEYS)
             right.add_server(tick, cfg.new_server + cfg.name_suffix, ALL_KEYS)
+            moved_log[a] = {"left": left.keys_moved, "right": right.keys_moved}
+        if tick == cfg.crash_tick:
+            crashed = cfg.crash_server + cfg.name_suffix
+            per_act[a]["left"]["failed"] += left.remove_server(tick, crashed, ALL_KEYS)
+            per_act[a]["right"]["failed"] += right.remove_server(tick, crashed, ALL_KEYS)
+            moved_log[a] = {"left": left.keys_moved, "right": right.keys_moved}
 
         reqs = requests_for_tick(cfg, tick, rng)
         for _, region in reqs:
@@ -107,7 +115,6 @@ def simulate(right_kind: str, cfg: Config | None = None) -> dict:
         _add(acc_l, fl)
         _add(acc_r, fr)
 
-        a = act_index(cfg, tick)
         for side, frame in (("left", fl), ("right", fr)):
             bucket = per_act[a][side]
             for s in frame["servers"].values():
@@ -136,8 +143,8 @@ def simulate(right_kind: str, cfg: Config | None = None) -> dict:
             region_counts = {r: 0 for r in REGIONS}
 
     summary = []
-    for act, buckets in zip(cfg.acts, per_act):
-        row = {"act": act.name}
+    for i, (act, buckets) in enumerate(zip(cfg.acts, per_act)):
+        row = {"act": act.name, "keys_moved": moved_log.get(i)}
         for side in ("left", "right"):
             b = buckets[side]
             done = b["served"] + b["failed"]
@@ -173,9 +180,12 @@ def print_summary(result: dict) -> None:
             s = row[side]
             name = row["act"] if side == "left" else ""
             print(f"{name:<18}{side:<7}{s['success']*100:>8.1f}%{s['failed']:>10}{s['p95_ms']:>9.0f}ms")
+    print()
+    for row in result["summary"]:
+        km = row["keys_moved"]
+        if km:
+            print(f"Keys moved in '{row['act']}': left {km['left']*100:.0f}%, right {km['right']*100:.0f}%")
     last = result["frames"][-1]
-    km_l, km_r = last["left"]["keys_moved"], last["right"]["keys_moved"]
-    print(f"\nKeys moved at scale out: left {km_l*100:.0f}%, right {km_r*100:.0f}%")
     print(f"Tickets sold: left {last['left']['sold']}, right {last['right']['sold']}")
 
 

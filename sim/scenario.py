@@ -1,6 +1,6 @@
 """The 4 acts and every tunable number of the simulation, in one place.
 
-Virtual time: 1 tick = 100 ms. 3600 ticks = 6 simulated minutes.
+Virtual time: 1 tick = 100 ms. 4800 ticks = 8 simulated minutes.
 Capacity per server = 100 purchases per tick = 1,000 per second.
 """
 import math
@@ -32,6 +32,7 @@ ACTS = [
     Act("Tour announced", 600, 1800, 2400, 0.50, 0.35),
     Act("Scale out", 1800, 2400, 2400, 0.50, 0.35),
     Act("Sale continues", 2400, 3600, 2400, 0.50, 0.35),
+    Act("A server crashes", 3600, 4800, 2400, 0.50, 0.35),
 ]
 
 
@@ -44,6 +45,8 @@ class Config:
     servers: tuple = ("S1", "S2", "S3")
     new_server: str = "S4"
     scale_out_tick: int = 1800       # start of act 3
+    crash_tick: int = 3600           # start of act 5: one server is removed
+    crash_server: str = "S2"
     capacity: int = 100              # purchases per tick per server
     queue_limit: int = 300
     timeout_ticks: int = 10          # 1 second

@@ -10,6 +10,7 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:16px;max-width:1200px;margin-inline:auto}
 h1{font-size:20px;font-weight:600;margin:0 0 2px}
+h3{font-size:15px;margin:18px 0 6px}
 .sub{color:var(--muted);font-size:13px;margin:0 0 14px}
 .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
 button,select{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:5px 12px;cursor:pointer}
@@ -36,6 +37,13 @@ input[type=range]{flex:1;min-width:160px;accent-color:var(--accent)}
 .stat .l{font-size:11px;color:var(--muted)}
 .stat .v{font-size:18px;font-weight:600}
 .legend{font-size:12px;color:var(--muted);margin-top:10px}
+table{width:100%;border-collapse:collapse;font-size:13px;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{padding:7px 10px;text-align:right;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:600;color:var(--muted);font-size:12px}
+tr:last-child td{border-bottom:0}
+td.win{color:var(--ok);font-weight:600}
+td.cur,th.cur{background:var(--chip)}
 </style>
 </head>
 <body>
@@ -51,7 +59,10 @@ input[type=range]{flex:1;min-width:160px;accent-color:var(--accent)}
 <div class="acts" id="acts"></div>
 <div class="regions" id="regions"></div>
 <div class="grid"><div class="panel" id="L"></div><div class="panel" id="R"></div></div>
-<p class="legend">Failed = rejected (queue full) or timed out. After a server is added, copying the moved keys uses capacity on the servers involved for about 10 seconds.</p>
+<p class="legend">Failed = rejected (queue full) or timed out. When servers are added or removed, copying the moved keys uses capacity on the servers involved for about 10 seconds. A crashed server loses its queue.</p>
+
+<h3>Summary per act</h3>
+<table id="sum"></table>
 
 <script src="out/run.js"></script>
 <script>
@@ -62,9 +73,10 @@ const scrub = $('scrub'); scrub.max = F.length - 1;
 
 $('acts').innerHTML = M.acts.map((a, k) => `<span class="chip" id="act${k}">${k + 1}. ${a.name}</span>`).join('');
 const fmt = n => n.toLocaleString('en-US');
+const pct = x => (x * 100).toFixed(1) + '%';
 const clock = f => { const s = Math.floor(f.tick * M.tick_ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 
-function panel(el, title, sub, side, f) {
+function panel(el, title, sub, side) {
   const cap = M.capacity_rps;
   const rows = side.servers.map(s => {
     const load = s.arrived_rps / cap;
@@ -88,14 +100,35 @@ function panel(el, title, sub, side, f) {
     </div>`;
 }
 
+function summary(cur) {
+  const better = (a, b, lowerIsBetter) => a === b ? ['', ''] : ((lowerIsBetter ? a < b : a > b) ? ['win', ''] : ['', 'win']);
+  let h = `<tr><th>Act</th><th>Success left</th><th>Success right</th><th>Failed left</th><th>Failed right</th><th>P95 left</th><th>P95 right</th><th>Keys moved left</th><th>Keys moved right</th></tr>`;
+  RUN.summary.forEach((r, k) => {
+    const c = k === cur ? ' cur' : '';
+    if (k > cur) { h += `<tr><td>${k + 1}. ${r.act}</td>${'<td>...</td>'.repeat(8)}</tr>`; return; }
+    const [sl, sr] = better(r.left.success, r.right.success, false);
+    const [fl, fr] = better(r.left.failed, r.right.failed, true);
+    const km = r.keys_moved;
+    const [kl, kr] = km ? better(km.left, km.right, true) : ['', ''];
+    h += `<tr><td class="${c}">${k + 1}. ${r.act}</td>
+      <td class="${sl}${c}">${pct(r.left.success)}</td><td class="${sr}${c}">${pct(r.right.success)}</td>
+      <td class="${fl}${c}">${fmt(r.left.failed)}</td><td class="${fr}${c}">${fmt(r.right.failed)}</td>
+      <td class="${c}">${r.left.p95_ms} ms</td><td class="${c}">${r.right.p95_ms} ms</td>
+      <td class="${kl}${c}">${km ? Math.round(km.left * 100) + '%' : '-'}</td><td class="${kr}${c}">${km ? Math.round(km.right * 100) + '%' : '-'}</td></tr>`;
+  });
+  $('sum').innerHTML = h;
+}
+
+let lastAct = -1;
 function render() {
   const f = F[i];
-  panel($('L'), 'Without anything', 'Modulo hashing', f.left, f);
-  panel($('R'), 'With mechanisms', M.right_label, f.right, f);
+  panel($('L'), 'Without anything', 'Modulo hashing', f.left);
+  panel($('R'), 'With mechanisms', M.right_label, f.right);
   M.acts.forEach((a, k) => $('act' + k).classList.toggle('on', k === f.act));
   $('regions').innerHTML = M.regions.map(r => `<span>${r} <b>${fmt(f.region_rps[r])}</b>/s</span>`).join('');
   $('clock').textContent = clock(f);
   scrub.value = i;
+  if (f.act !== lastAct) { lastAct = f.act; summary(f.act); }
 }
 function tick() { if (i < F.length - 1) { i++; render(); } else stop(); }
 function start() { if (i >= F.length - 1) i = 0; playing = true; $('play').textContent = 'Pause'; loop(); }

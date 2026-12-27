@@ -53,10 +53,11 @@ Start parameters (tune until the story is visible, then freeze and report them):
 | 2 Tour announced | 600 to 1800 | about 2,400 | 40 |
 | 3 Scale out (add 4th server at start) | 1800 to 2400 | about 2,400 | 40 |
 | 4 Sale continues | 2400 to 3600 | about 2,400 | 40 |
+| 5 A server crashes (S2 is removed at the start) | 3600 to 4800 | about 2,400 | 40 |
 
 ## Stage 0: baseline platform, full scenario, modulo on both sides
 
-Status: DONE. `pytest` passes, `python -m sim.run --right modulo` writes `demo/out/run.js`, `demo/index.html` plays it. Baseline numbers (seed 42): success 100% in act 1, about 73% in act 2, 70% in act 3, 81% in act 4, modulo moves 76% of keys at scale out.
+Status: DONE. `pytest` passes, `python -m sim.run --right modulo` writes `demo/out/run.js`, `demo/index.html` plays it. Baseline numbers (demo run, seed 7): success 100% in act 1, 74% in act 2, 70% in act 3, 81% in act 4, 67% in act 5; modulo moves 76% of keys at scale out and 73% when a server is removed.
 
 Done when: `python -m sim.run --right modulo` writes `run.json`, the page plays all 4 acts, left and right are identical, and you can see purchases failing in acts 2 and 4.
 
@@ -73,7 +74,7 @@ Tag: `stage-0`
 
 ## Stage 1: consistent hashing on the right
 
-Status: DONE. 29 tests pass. `exp1_partitioning` over 50 runs (10,000 keys): modulo imbalance 1.01, moves 75% of keys 3 to 4; consistent with 1 vnode imbalance 1.86 +/- 0.43, moves 25% +/- 18%; with 100 vnodes imbalance 1.09, moves 25% +/- 2%. Over 10 scenario runs (different seeds and server names), success in act 2 / 3 / 4: left 73.5 / 70.1 / 80.8%, consistent 1 vnode 63 / 67 / 70% (+/- 11), consistent 100 vnodes 76 / 78 / 80% (+/- 2.5). The demo plays run 7, the closest to those averages (vnodes: 72.8 / 77.9 / 81.2%, left: 73.7 / 69.9 / 80.8%). Report with averages, not with one run.
+Status: DONE. 29 tests pass. `exp1_partitioning` over 50 runs (10,000 keys): modulo imbalance 1.01, moves 75% of keys 3 to 4; consistent with 1 vnode imbalance 1.86 +/- 0.43, moves 25% +/- 18%; with 100 vnodes imbalance 1.09, moves 25% +/- 2%. Over 10 scenario runs (different seeds and server names), success in act 2 / 3 / 4: left 73.5 / 70.1 / 80.8%, consistent 1 vnode 63 / 67 / 70% (+/- 11), consistent 100 vnodes 76 / 78 / 80% (+/- 2.5). The demo plays run 7, the closest to those averages (vnodes: 72.8 / 77.9 / 81.2%, left: 73.7 / 69.9 / 80.8%). Act 5 (server removed): left 67.3%, consistent 1 vnode 64.7%, 100 vnodes 74.5% on average; keys moved 73% vs 25%. Report with averages, not with one run.
 
 Done when: `--right consistent` plays, and the page shows the keys-moved number for both sides at act 3.
 

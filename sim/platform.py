@@ -27,22 +27,36 @@ class Platform:
     def _new_server(self, name: str) -> SimServer:
         return SimServer(name, self.capacity, self.queue_limit, self.timeout_ticks)
 
-    def add_server(self, tick: int, name: str, keys: list[str]) -> None:
-        """Add a server. Every key that changes owner must be copied, which costs
-        `copy_cost` capacity on the old owner and on the new owner."""
-        before = ownership(self.partitioner, keys)
-        self.partitioner.add_server(name)
-        self.servers[name] = self._new_server(name)
-        after = ownership(self.partitioner, keys)
+    def _start_migration(self, before: dict, after: dict, keys: list[str],
+                         dead: str | None = None) -> None:
+        """Every key that changes owner is copied: `copy_cost` capacity on the new owner,
+        and on the old owner too unless the old owner is dead."""
         work = {n: 0.0 for n in self.servers}
         for k in keys:
             if before[k] != after[k]:
-                work[before[k]] += self.copy_cost
+                if before[k] != dead:
+                    work[before[k]] += self.copy_cost
                 work[after[k]] += self.copy_cost
         self.migration = {n: w / self.migration_ticks for n, w in work.items()}
         self.migration_left = self.migration_ticks
         self.migration_units = sum(work.values())
         self.keys_moved = keys_moved(before, after)
+
+    def add_server(self, tick: int, name: str, keys: list[str]) -> None:
+        before = ownership(self.partitioner, keys)
+        self.partitioner.add_server(name)
+        self.servers[name] = self._new_server(name)
+        self._start_migration(before, ownership(self.partitioner, keys), keys)
+
+    def remove_server(self, tick: int, name: str, keys: list[str]) -> int:
+        """A server crashes. Its queue is lost (returned, and counted as failed)."""
+        before = ownership(self.partitioner, keys)
+        dead = self.servers.pop(name)
+        lost = len(dead.queue)
+        self.failed += lost
+        self.partitioner.remove_server(name)
+        self._start_migration(before, ownership(self.partitioner, keys), keys, dead=name)
+        return lost
 
     def step(self, tick: int, requests: list[tuple[str, str]]) -> dict:
         stats = {n: {"arrived": 0, "rejected": 0} for n in self.servers}

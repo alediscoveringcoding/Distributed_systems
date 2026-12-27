@@ -22,6 +22,7 @@ Users buy tickets constantly from every region (EU, NA, SA, Asia, Oceania). Each
 | 2. Tour announced | 40 shows on sale, traffic jumps about 10x, opening night gets half of it | Hot server saturates, purchases start failing |
 | 3. Scale out | Ops adds a 4th server mid-sale | Modulo moves about 75% of keys, consistent about 25%. Copying the moved keys eats capacity on the servers involved, so the left dips hard |
 | 4. Sale continues | Opening night is still hammered | Right balances everything else, but the hot server still saturates |
+| 5. A server crashes | Ops removes a server (the crashed one loses its queue) | Modulo remaps about 75% of keys again, consistent only the dead server's keys (about 25%) |
 
 ### What each mechanism fixes (and what it does not)
 
@@ -35,11 +36,24 @@ The last row is the main result. Placement fixes do not fix popularity. The usua
 
 ## Scope
 
-In scope: modulo hashing, consistent hashing, virtual nodes (a parameter), simulated servers with limited capacity, a minimal purchase request, traffic with a hot key, scale out with keys moved counted.
+In scope: modulo hashing, consistent hashing, virtual nodes (a parameter), simulated servers with limited capacity, a minimal purchase request, traffic with a hot key, adding and removing servers with keys moved counted.
 
 Out of scope: replication, bounded loads, weighted partitioning, real data migration, payments, seat maps, gateway service.
 
 A purchase is one request routed to the show's owner server, which decrements a ticket counter. One owner per show means no distributed locking is needed.
+
+## Mapping to the slides
+
+Everything we build comes from the "Our proposed solution" slide. The professor asked us to drop replication and keep rebalancing simplified.
+
+| Slide | What we do |
+|---|---|
+| 1. Data partitioning: modulo vs consistent hashing, 3 servers | `ModuloPartitioner`, `ConsistentHashRing`, 3 servers |
+| 2. Traffic simulation: thousands of requests, one popular concert | Acts 1 and 2, hot show gets 50% of traffic |
+| 3. Load balancing: virtual nodes | `vnodes` parameter, 1 to 1000 (Exp 2) |
+| 3. Load balancing: replication | Dropped (professor). Named as future work |
+| 4. Rebalancing: add or remove servers, measure keys moved | Acts 3 and 5, keys moved counted (Exp 1) |
+| Evaluation: server load, key movement, response time | Load bars, keys moved, P95 wait (demo and Exp 3) |
 
 ## Quick start
 
@@ -111,6 +125,7 @@ Experiments repeat 30 to 50 runs (different server names or seeds) and report me
 - Regions are only shown on the page (requests per second by region). Routing is client side by key, so region never decides the server and adds no delay.
 - Parameters (capacity, queue size, request rates) are tuned so the story is visible and are listed in `sim/scenario.py`.
 - The demo plays one run (seed 7, server names salted with `-7`). We picked it because it is the one closest to the average of 10 runs for both consistent hashing variants. The report uses the averages over 10 runs, not this single run, because where the hot show lands on the ring changes the result by several points. Try `python -m sim.run --right consistent_vnodes --seed 3` to see another run.
+- A crashed server loses its queue. The dead server cannot send data, so only the servers that receive moved keys pay the copy cost.
 - md5 instead of `hash()`: Python randomizes `hash()` per process, so results would change on every run.
 - Exp 3 runs against real FastAPI nodes with `asyncio.sleep` and a semaphore, to check that the simulator behaves like real servers do.
 

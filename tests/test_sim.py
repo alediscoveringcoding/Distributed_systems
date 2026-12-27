@@ -79,3 +79,39 @@ def test_scale_out_records_keys_moved():
     r = simulate("modulo", SMALL)
     km = r["frames"][-1]["left"]["keys_moved"]
     assert 0.70 < km < 0.80
+
+
+def _platform(kind):
+    from core.consistent import ConsistentHashRing
+    from core.modulo import ModuloPartitioner
+    from sim.platform import Platform
+    names = ["S1", "S2", "S3", "S4"]
+    part = ModuloPartitioner(names) if kind == "modulo" else ConsistentHashRing(names, vnodes=100)
+    return Platform("x", part, 100, 300, 10, copy_cost=10, migration_ticks=50), part
+
+
+def test_crash_loses_the_queue_and_counts_it_as_failed():
+    keys = [f"k{i}" for i in range(200)]
+    p, _ = _platform("modulo")
+    for _ in range(5):
+        p.servers["S2"].offer(Request("k", 0, "EU"))
+    lost = p.remove_server(0, "S2", keys)
+    assert lost == 5 and p.failed == 5 and "S2" not in p.servers
+
+
+def test_crash_with_consistent_hashing_only_moves_the_dead_servers_keys():
+    keys = [f"k{i}" for i in range(2000)]
+    p, part = _platform("consistent")
+    owned_by_dead = sum(1 for k in keys if part.get_server(k) == "S2")
+    p.remove_server(0, "S2", keys)
+    assert round(p.keys_moved * len(keys)) == owned_by_dead
+    # the dead server cannot send, so only receivers pay for the copy
+    assert p.migration_units == owned_by_dead * 10
+
+
+def test_crash_with_modulo_moves_most_keys_and_survivors_pay_on_both_sides():
+    keys = [f"k{i}" for i in range(2000)]
+    p, _ = _platform("modulo")
+    p.remove_server(0, "S2", keys)
+    assert 0.65 < p.keys_moved < 0.80
+    assert "S2" not in p.migration
